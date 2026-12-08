@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "4";
+const VER = "5";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -153,6 +153,9 @@ function run(reportDate) {
   save(KEY.items, { month: res.month, file: S.fileName, items: res.items,
     dists: res.dists.map((d) => ({ partner: d.partner, code: d.code, name: d.name })),
     psr: res.targets_table.filter((r) => !r.total).map((r) => ({ dist: r.dist, name: r.name })) });
+  const g0 = general(), known = g0.salesmen || [];
+  for (const r of res.salesmen) if (!known.some((k) => k.dist === r.dist && k.name.trim() === r.name.trim())) known.push({ dist: r.dist, name: r.name });
+  save(KEY.general, { ...g0, salesmen: known });
   $("result").classList.remove("hidden");
   $("fileName").textContent = S.fileName;
   $("spark").value = st.spark;
@@ -351,7 +354,8 @@ function renderSettings() {
   $("t_dbb1").value = s.targets.dbb1 ?? ""; $("t_dbb2").value = s.targets.dbb2 ?? "";
   $("settingsSaved").textContent = s._new ? `Not saved yet for ${monthName(cur)}: products carried over from the month before, targets empty.` : "";
   document.querySelectorAll(".card.dbb").forEach((card) => renderDbb(card));
-  renderPsrInputs(s.psr_targets);
+  psrEdit = JSON.parse(JSON.stringify(s.psr_targets || {}));
+  renderPsr();
   const g = general();
   const dists = (load(KEY.items, {}).dists) || Object.entries(g.codes).map(([partner, code]) => ({ partner, code }));
   $("s_total").value = g.total_label;
@@ -458,48 +462,73 @@ function wireDbbCards() {
 }
 
 const PSR_COLS = [["sec", "Secondary (₹ L)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"]];
-function renderPsrInputs(targets) {
-  const last = load(KEY.items, {});
-  const nameOf = Object.fromEntries((last.dists || []).map((d) => [d.code, d.name || titleCase(d.partner)]));
-  const rows = [...(last.psr || [])];
-  for (const k of Object.keys(targets || {})) {  // targets saved for someone not in the last file: still editable
-    const [dist, ...rest] = k.split("|");
-    if (!rows.some((r) => `${r.dist}|${r.name.trim()}` === k)) rows.push({ dist, name: rest.join("|") });
-  }
-  if (!rows.length) {
-    $("psrTargets").innerHTML = `<tr><td class="left muted">Process a file first to list the salesmen here.</td></tr>`;
+let psrEdit = {}; // working copy of the month's salesman targets while on Settings (kept while switching salesman)
+
+function distName(code) {
+  const d = (load(KEY.items, {}).dists || []).find((x) => x.code === code);
+  if (d) return d.name || titleCase(d.partner);
+  const g = general(), partner = Object.keys(g.codes).find((k) => g.codes[k] === code);
+  return partner ? titleCase(partner) : code;
+}
+
+function knownSalesmen() {
+  // latest file first, then every salesman this browser has seen, then anyone with a saved target
+  const out = [], seen = new Set();
+  const add = (dist, name) => {
+    const n = String(name || "").trim(), k = `${dist}|${n}`;
+    if (n && !seen.has(k)) { seen.add(k); out.push({ dist, name: n, key: k }); }
+  };
+  for (const r of load(KEY.items, {}).psr || []) add(r.dist, r.name);
+  for (const r of general().salesmen || []) add(r.dist, r.name);
+  for (const day of Object.values(record()).sort((x, y) => (x.date < y.date ? 1 : -1)))
+    for (const r of day.salesmen || []) add(r.dist, r.name);
+  for (const k of Object.keys(psrEdit)) { const [d, ...n] = k.split("|"); add(d, n.join("|")); }
+  const order = [...new Set(out.map((r) => r.dist))];
+  return out.sort((x, y) => order.indexOf(x.dist) - order.indexOf(y.dist));
+}
+
+function renderPsr() {
+  const all = knownSalesmen(), who = $("psrWho"), what = $("psrWhat");
+  const cur = who.value;
+  who.innerHTML = `<option value="">All salesmen</option>` +
+    all.map((r) => `<option value="${esc(r.key)}">${esc(distName(r.dist))} · ${esc(r.name)}</option>`).join("");
+  who.value = all.some((r) => r.key === cur) ? cur : "";
+  if (!all.length) {
+    $("psrTargets").innerHTML = `<tr><td class="left muted">No salesmen yet. <button type="button" class="psrLoad">Choose a file</button> to list them.</td></tr>`;
+    document.querySelector(".psrLoad").onclick = () => $("file").click();
     $("psrSum").textContent = "";
     return;
   }
-  let h = `<tr><th>Distributor</th><th style="text-align:left">Salesman</th>${PSR_COLS.map(([, t]) => `<th>${t}</th>`).join("")}</tr>`;
+  const rows = who.value ? all.filter((r) => r.key === who.value) : all;
+  const cols = what.value ? PSR_COLS.filter(([c]) => c === what.value) : PSR_COLS;
+  let h = `<tr><th>Distributor</th><th style="text-align:left">Salesman</th>${cols.map(([, t]) => `<th>${t}</th>`).join("")}</tr>`;
   const seen = new Set();
   for (const r of rows) {
-    const key = `${r.dist}|${r.name.trim()}`, t = (targets || {})[key] || {};
-    h += `<tr><td class="dist">${seen.has(r.dist) ? "" : esc(nameOf[r.dist] || r.dist)}</td><td class="left">${esc(r.name)}</td>` +
-      PSR_COLS.map(([b]) => `<td><input type="number" min="0" step="${b === "sec" ? "0.01" : "1"}" class="psrIn" data-key="${esc(key)}" data-b="${b}" value="${esc(t[b] ?? "")}"></td>`).join("") + `</tr>`;
+    const t = psrEdit[r.key] || {};
+    h += `<tr><td class="dist">${seen.has(r.dist) ? "" : esc(distName(r.dist))}</td><td class="left">${esc(r.name)}</td>` +
+      cols.map(([c]) => `<td><input type="number" min="0" step="${c === "sec" ? "0.01" : "1"}" class="psrIn" data-key="${esc(r.key)}" data-b="${c}" value="${esc(t[c] ?? "")}"></td>`).join("") + `</tr>`;
     seen.add(r.dist);
   }
-  h += `<tr class="sum"><td>Sum of salesmen</td><td></td>${PSR_COLS.map(([b]) => `<td id="psrSum_${b}"></td>`).join("")}</tr>`;
+  if (!who.value) h += `<tr class="sum"><td>Sum of salesmen</td><td></td>${cols.map(([c]) => `<td id="psrSum_${c}"></td>`).join("")}</tr>`;
   $("psrTargets").innerHTML = h;
-  document.querySelectorAll(".psrIn").forEach((i) => (i.oninput = psrSums));
+  document.querySelectorAll(".psrIn").forEach((i) => (i.oninput = () => {
+    const k = i.dataset.key, c = i.dataset.b;
+    if (i.value === "") { if (psrEdit[k]) { delete psrEdit[k][c]; if (!Object.keys(psrEdit[k]).length) delete psrEdit[k]; } }
+    else (psrEdit[k] = psrEdit[k] || {})[c] = i.value;
+    psrSums();
+  }));
   psrSums();
 }
-function readPsrInputs() {
-  const out = {};
-  document.querySelectorAll(".psrIn").forEach((i) => {
-    if (i.value === "") return;
-    (out[i.dataset.key] = out[i.dataset.key] || {})[i.dataset.b] = i.value;
-  });
-  return out;
-}
+
 function psrSums() {
-  const t = readPsrInputs(), area = { sec: $("t_sec").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value };
+  const area = { sec: $("t_sec").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value };
   const parts = [];
-  for (const [b, label] of PSR_COLS) {
-    const sum = Object.values(t).reduce((a, x) => a + (num(x[b]) || 0), 0);
-    const cell = $(`psrSum_${b}`);
-    if (cell) cell.textContent = b === "sec" ? sum.toFixed(2) : int(sum);
-    parts.push(`${label}: ${b === "sec" ? sum.toFixed(2) : int(sum)} of ${area[b] || "-"}`);
+  for (const [c, label] of PSR_COLS) {
+    const sum = Object.values(psrEdit).reduce((acc, x) => acc + (num(x[c]) || 0), 0);
+    const txt = c === "sec" ? sum.toFixed(2) : int(sum);
+    const cell = $(`psrSum_${c}`);
+    if (cell) cell.textContent = txt;
+    parts.push(`${label}: ${txt} of ${area[c] || "-"}`);
   }
   $("psrSum").textContent = "Salesmen add up to: " + parts.join(" · ") + " (area targets above, not linked).";
 }
@@ -509,7 +538,7 @@ function saveSettingsForm() {
   s.greeting = $("s_greeting").value.trim();
   s.hq = $("s_hq").value.trim();
   s.targets = { sec: $("t_sec").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value };
-  s.psr_targets = readPsrInputs();
+  s.psr_targets = JSON.parse(JSON.stringify(psrEdit));
   document.querySelectorAll(".card.dbb").forEach((card) => {
     const k = card.dataset.key;
     s.dbb[k].label = card.querySelector(".dbbLabel").value.trim() || s.dbb[k].label;
@@ -517,7 +546,7 @@ function saveSettingsForm() {
   storeSettings(editing.month, s);
   const g = general(), codes = {};
   document.querySelectorAll(".distCode").forEach((i) => { if (i.value.trim()) codes[i.dataset.partner.toUpperCase()] = i.value.trim(); });
-  save(KEY.general, { codes: Object.keys(codes).length ? codes : g.codes, total_label: $("s_total").value.trim() || "Total" });
+  save(KEY.general, { ...g, codes: Object.keys(codes).length ? codes : g.codes, total_label: $("s_total").value.trim() || "Total" });
   editing.s = settingsFor(editing.month);
   $("settingsSaved").textContent = `Saved for ${monthName(editing.month)}.`;
   if (S.res && S.res.month === editing.month) { run(S.res.report_date); }
@@ -559,7 +588,7 @@ function applySetupLink() {
     storeSettings(month, s);
     if (cfg.codes || cfg.total_label) {
       const g = general();
-      save(KEY.general, { codes: cfg.codes || g.codes, total_label: cfg.total_label || g.total_label });
+      save(KEY.general, { ...g, codes: cfg.codes || g.codes, total_label: cfg.total_label || g.total_label });
     }
   } catch (e) { console.warn("setup link ignored", e); }
   history.replaceState(null, "", location.pathname);
@@ -604,10 +633,13 @@ function wire() {
     const all = allSettings(), cur = editing.month;
     const prev = Object.keys(all).filter((m) => m < cur && Object.keys(all[m].psr_targets || {}).length).sort().pop();
     if (!prev) { alert("No earlier month has salesman targets."); return; }
-    renderPsrInputs(all[prev].psr_targets);
+    psrEdit = JSON.parse(JSON.stringify(all[prev].psr_targets));
+    renderPsr();
     $("settingsSaved").textContent = `Copied from ${monthName(prev)}. Click Save settings to keep them.`;
   };
-  ["t_sec", "t_dbb1", "t_dbb2", "t_tlsd", "t_eco"].forEach((id) => $(id).addEventListener("input", () => { if ($("psrSum_sec")) psrSums(); }));
+  ["t_sec", "t_dbb1", "t_dbb2", "t_tlsd", "t_eco"].forEach((id) => $(id).addEventListener("input", psrSums));
+  $("psrWho").onchange = renderPsr;
+  $("psrWhat").onchange = renderPsr;
 }
 function renderSettingsKeep(m) { editing = { month: m }; renderSettings(); }
 

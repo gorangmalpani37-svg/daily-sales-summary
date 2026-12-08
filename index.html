@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header class="top">
@@ -129,6 +129,13 @@
     </div>
     <div class="card">
       <div class="card-head"><h2>Salesman targets for the month</h2><button type="button" id="copyPsr">Copy last month's</button></div>
+      <div class="filters psrPick">
+        <label class="inline">Salesman <select id="psrWho"><option value="">All salesmen</option></select></label>
+        <label class="inline">Target <select id="psrWhat">
+          <option value="">All targets</option><option value="sec">Secondary (₹ lakh)</option><option value="dbb1">DBB 1</option>
+          <option value="dbb2">DBB 2</option><option value="tlsd">TLSD</option><option value="eco">ECO</option></select></label>
+        <span class="muted small">Pick a salesman and a target to change just that one, or leave both on "All".</span>
+      </div>
       <div class="scroll"><table id="psrTargets" class="tbl inputs"></table></div>
       <div class="muted small" id="psrSum" style="margin-top:8px"></div>
     </div>
@@ -201,6 +208,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
