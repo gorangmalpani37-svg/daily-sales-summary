@@ -100,25 +100,42 @@ def _block(tgt, ach, lakh=False):
     return {"tgt": tgt, "ach": round(a, 2), "pct": a / tgt, "bal": round(max(0.0, tgt - a), 2)}
 
 
-def target_rows(salesmen, total, targets, n_dists, total_label):
+def target_rows(salesmen, total, targets, codes, total_label):
     """The salesman target table: per block target / ach / ach% / balance, then an all-distributors row
-    whose target is the sum of the shown salesmen's targets and whose ach is the area total."""
-    targets = targets or {}
-    order = []
+    whose target is the sum of the shown salesmen's targets and whose ach is the area total.
+    A salesman with a target but no billing in the file yet (e.g. a new PSR such as DEALER) is shown
+    under his distributor with ach 0. Names match ignoring capitals and spaces at the ends."""
+    tmap = {}
+    for k, v in (targets or {}).items():
+        dist, _, name = k.partition("|")
+        tmap[f"{dist.strip()}|{name.strip()}".upper()] = (dist.strip(), name.strip(), v or {})
+    zero = {"mtd": 0, "dbb1": 0, "dbb2": 0, "tlsd": 0, "eco": 0}
+    order = list(codes)
     for s in salesmen:
         if s["dist"] not in order:
             order.append(s["dist"])
-    rows, sums = [], {b: None for b, _, _ in TARGET_BLOCKS}
-    for s in sorted(salesmen, key=lambda s: (order.index(s["dist"]), -s["mtd"])):
-        t = targets.get(f'{s["dist"]}|{s["name"].strip()}') or {}
-        row = {"dist": s["dist"], "name": s["name"], "total": False}
+    rows, sums, used = [], {b: None for b, _, _ in TARGET_BLOCKS}, set()
+
+    def add(dist, name, ach, t):
+        row = {"dist": dist, "name": name, "total": False}
         for b, sk, _ in TARGET_BLOCKS:
             tgt = _target(t.get(b))
-            row[b] = _block(tgt, s[sk], lakh=(b == "sec"))
+            row[b] = _block(tgt, ach[sk], lakh=(b == "sec"))
             if tgt is not None:
                 sums[b] = (sums[b] or 0) + tgt
         rows.append(row)
-    tot = {"dist": f"All {n_dists} ({total_label})", "name": "", "total": True}
+
+    for dist in order:
+        for s in sorted((s for s in salesmen if s["dist"] == dist), key=lambda s: -s["mtd"]):
+            key = f'{dist}|{s["name"].strip()}'.upper()
+            used.add(key)
+            add(dist, s["name"], s, tmap.get(key, (None, None, {}))[2])
+        extra = [(k, v) for k, v in tmap.items() if k not in used and v[0] == dist
+                 and any(_target(x) is not None for x in v[2].values())]
+        for k, (d, name, t) in sorted(extra, key=lambda kv: kv[1][1].lower()):
+            used.add(k)
+            add(d, name, zero, t)
+    tot = {"dist": f"All {len(codes)} ({total_label})", "name": "", "total": True}
     for b, _, tk in TARGET_BLOCKS:
         tot[b] = _block(sums[b], total[tk], lakh=(b == "sec"))
     return rows + [tot]
@@ -166,7 +183,7 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         "total_label": B.TOTAL_LABEL,
         "dbb_detail": sum(len(t["dbb_detail"]) for t in tabs),
         "items": _items(tabs, rd),
-        "targets_table": target_rows(salesmen, total, psr_targets, len(codes), B.TOTAL_LABEL),
+        "targets_table": target_rows(salesmen, total, psr_targets, codes, B.TOTAL_LABEL),
         "pace": rd.day / calendar.monthrange(rd.year, rd.month)[1],
     }
     if out:

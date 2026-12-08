@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "6";
+const VER = "7";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -475,7 +475,7 @@ function knownSalesmen() {
   const out = [], seen = new Set();
   const add = (dist, name) => {
     const n = String(name || "").trim(), k = `${dist}|${n}`;
-    if (n && !seen.has(k)) { seen.add(k); out.push({ dist, name: n, key: k }); }
+    if (n && !seen.has(k.toUpperCase())) { seen.add(k.toUpperCase()); out.push({ dist, name: n, key: k }); }
   };
   for (const r of load(KEY.items, {}).psr || []) add(r.dist, r.name);
   for (const r of general().salesmen || []) add(r.dist, r.name);
@@ -486,8 +486,28 @@ function knownSalesmen() {
   return out.sort((x, y) => order.indexOf(x.dist) - order.indexOf(y.dist));
 }
 
+function knownDists() {
+  const fromFile = (load(KEY.items, {}).dists || []).map((d) => d.code);
+  return [...new Set([...fromFile, ...Object.values(general().codes)])];
+}
+
+function addSalesman() {
+  const name = $("psrAddName").value.trim(), dist = $("psrAddDist").value;
+  if (!name || !dist) return;
+  const g = general(), known = [...(g.salesmen || [])];
+  if (!known.some((k) => k.dist === dist && k.name.trim().toUpperCase() === name.toUpperCase())) known.push({ dist, name });
+  save(KEY.general, { ...g, salesmen: known });
+  $("psrAddName").value = "";
+  renderPsr();
+  const hit = knownSalesmen().find((r) => r.dist === dist && r.name.toUpperCase() === name.toUpperCase());
+  if (hit) { $("psrWho").value = hit.key; renderPsr(); }
+}
+
 function renderPsr() {
   const all = knownSalesmen(), who = $("psrWho"), what = $("psrWhat");
+  const addSel = $("psrAddDist"), addCur = addSel.value;
+  addSel.innerHTML = knownDists().map((c) => `<option value="${esc(c)}">${esc(distName(c))}</option>`).join("");
+  if (addCur) addSel.value = addCur;
   const cur = who.value;
   who.innerHTML = `<option value="">All salesmen</option>` +
     all.map((r) => `<option value="${esc(r.key)}">${esc(distName(r.dist))} · ${esc(r.name)}</option>`).join("");
@@ -638,6 +658,8 @@ function wire() {
   };
   ["t_sec", "t_dbb1", "t_dbb2", "t_tlsd", "t_eco"].forEach((id) => $(id).addEventListener("input", psrSums));
   $("psrWho").onchange = renderPsr;
+  $("psrAddBtn").onclick = addSalesman;
+  $("psrAddName").onkeydown = (e) => { if (e.key === "Enter") addSalesman(); };
   $("psrWhat").onchange = renderPsr;
 }
 function renderSettingsKeep(m) { editing = { month: m }; renderSettings(); }

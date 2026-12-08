@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <header class="top">
@@ -136,6 +136,12 @@
           <option value="dbb2">DBB 2</option><option value="tlsd">TLSD</option><option value="eco">ECO</option></select></label>
         <span class="muted small">Pick a salesman and a target to change just that one, or leave both on "All".</span>
       </div>
+      <div class="filters psrPick">
+        <span class="muted small">Add a salesman:</span>
+        <select id="psrAddDist" title="Distributor"></select>
+        <input id="psrAddName" type="text" placeholder="Name, e.g. DEALER">
+        <button type="button" id="psrAddBtn">Add</button>
+      </div>
       <div class="scroll"><table id="psrTargets" class="tbl inputs"></table></div>
       <div class="muted small" id="psrSum" style="margin-top:8px"></div>
     </div>
@@ -208,6 +214,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
