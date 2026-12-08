@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "3";
+const VER = "4";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -46,6 +46,7 @@ function fill(s) {
     targets: s.targets ?? {},
     dbb: s.dbb ?? JSON.parse(JSON.stringify(DEFAULT_DBB)),
     spark: s.spark ?? "",
+    psr_targets: s.psr_targets ?? {},
     _new: !!s._new,
   };
 }
@@ -145,11 +146,13 @@ function run(reportDate) {
   if (st._new && !allSettings()[month]) storeSettings(month, st); // keep the carried-over products for the month
   const g = general();
   const res = pyCall(
-    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total']))",
-    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label });
+    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total'], a['psr']))",
+    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label, psr: st.psr_targets });
   S.res = res;
   S.outBytes = S.py.FS.readFile("/home/pyodide/out.xlsx");
-  save(KEY.items, { month: res.month, file: S.fileName, items: res.items, dists: res.dists.map((d) => ({ partner: d.partner, code: d.code })) });
+  save(KEY.items, { month: res.month, file: S.fileName, items: res.items,
+    dists: res.dists.map((d) => ({ partner: d.partner, code: d.code, name: d.name })),
+    psr: res.targets_table.filter((r) => !r.total).map((r) => ({ dist: r.dist, name: r.name })) });
   $("result").classList.remove("hidden");
   $("fileName").textContent = S.fileName;
   $("spark").value = st.spark;
@@ -167,6 +170,7 @@ function saveSnapshot() {
     date: res.report_date, saved_at: new Date().toISOString(), file: S.fileName,
     total: res.total, dists: res.dists.map(({ code, name, ...m }) => ({ code, ...m })),
     targets: st.targets, spark, dbb_labels: res.dbb_labels,
+    salesmen: res.salesmen, targets_table: res.targets_table, psr_targets: st.psr_targets,
     message: buildMessage(res.total, st, spark),
   };
   save(KEY.record, rec);
@@ -187,6 +191,7 @@ function renderToday() {
   $("pace").innerHTML = paceHtml(res.total, st.targets, res.report_date);
   renderSummary(res, st);
   renderSalesmen(res);
+  renderTargets(res, st);
   renderDays(res);
 }
 
@@ -250,6 +255,33 @@ function renderSalesmen(res) {
   const t = res.total;
   h += `<tr class="totrow"><td>All ${res.codes.length} (${esc(res.total_label)})</td><td></td><td>${inr(t.TODSEC)}</td><td>${inr(t.MTD)}</td><td>${t.ECO}</td><td>${t.TLSD}</td><td>${t.DBB1}</td><td>${t.DBB2}</td><td>100%</td></tr>`;
   $("salesTable").innerHTML = h;
+}
+
+const BLOCKS = [["sec", "target", "ach", "ach%", "balance"], ["dbb1", "DBB1 TGT", "DBB1 ACH", "ACH%", "BALANCE"],
+  ["dbb2", "DBB2 TGT", "DBB2 ACH", "ACH%", "BALANCE"], ["tlsd", "TLSD TGT", "TLSD ACH", "ACH%", "BALANCE"],
+  ["eco", "ECO TGT", "ECO ACH", "ACH%", "BALANCE"]];
+function renderTargets(res, st) {
+  const nameOf = Object.fromEntries(res.dists.map((d) => [d.code, d.name]));
+  const any = Object.values(st.psr_targets || {}).some((t) => Object.values(t || {}).some((v) => num(v)));
+  $("targetsNoneNote").classList.toggle("hidden", any);
+  $("goPsr").onclick = (e) => { e.preventDefault(); show("settings"); };
+  let h = `<tr><th>Distributor</th><th style="text-align:left">Salesman</th>` +
+    BLOCKS.map((b) => b.slice(1).map((t, i) => `<th class="${i === 0 ? "blk" : ""}">${t}</th>`).join("")).join("") + `</tr>`;
+  const seen = new Set();
+  for (const row of res.targets_table) {
+    const first = !row.total && !seen.has(row.dist);
+    seen.add(row.dist);
+    h += `<tr class="${row.total ? "totrow" : ""}"><td class="dist">${row.total ? esc(row.dist) : first ? esc(nameOf[row.dist] || row.dist) : ""}</td>` +
+      `<td class="left">${esc(row.name)}</td>`;
+    for (const [b] of BLOCKS) {
+      const v = row[b], f = (x) => (x == null ? "" : b === "sec" ? Number(x).toFixed(2) : int(x));
+      const pct = v.pct == null ? "" : `${Math.round(v.pct * 100)}%`;
+      const cls = v.pct == null ? "" : v.pct >= res.pace ? "good" : "behind";
+      h += `<td class="blk">${f(v.tgt)}</td><td>${f(v.ach)}</td><td class="${cls}">${pct}</td><td>${f(v.bal)}</td>`;
+    }
+    h += `</tr>`;
+  }
+  $("targetsTable").innerHTML = h;
 }
 
 function renderDays(res) {
@@ -319,6 +351,7 @@ function renderSettings() {
   $("t_dbb1").value = s.targets.dbb1 ?? ""; $("t_dbb2").value = s.targets.dbb2 ?? "";
   $("settingsSaved").textContent = s._new ? `Not saved yet for ${monthName(cur)}: products carried over from the month before, targets empty.` : "";
   document.querySelectorAll(".card.dbb").forEach((card) => renderDbb(card));
+  renderPsrInputs(s.psr_targets);
   const g = general();
   const dists = (load(KEY.items, {}).dists) || Object.entries(g.codes).map(([partner, code]) => ({ partner, code }));
   $("s_total").value = g.total_label;
@@ -424,11 +457,59 @@ function wireDbbCards() {
   });
 }
 
+const PSR_COLS = [["sec", "Secondary (₹ L)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"]];
+function renderPsrInputs(targets) {
+  const last = load(KEY.items, {});
+  const nameOf = Object.fromEntries((last.dists || []).map((d) => [d.code, d.name || titleCase(d.partner)]));
+  const rows = [...(last.psr || [])];
+  for (const k of Object.keys(targets || {})) {  // targets saved for someone not in the last file: still editable
+    const [dist, ...rest] = k.split("|");
+    if (!rows.some((r) => `${r.dist}|${r.name.trim()}` === k)) rows.push({ dist, name: rest.join("|") });
+  }
+  if (!rows.length) {
+    $("psrTargets").innerHTML = `<tr><td class="left muted">Process a file first to list the salesmen here.</td></tr>`;
+    $("psrSum").textContent = "";
+    return;
+  }
+  let h = `<tr><th>Distributor</th><th style="text-align:left">Salesman</th>${PSR_COLS.map(([, t]) => `<th>${t}</th>`).join("")}</tr>`;
+  const seen = new Set();
+  for (const r of rows) {
+    const key = `${r.dist}|${r.name.trim()}`, t = (targets || {})[key] || {};
+    h += `<tr><td class="dist">${seen.has(r.dist) ? "" : esc(nameOf[r.dist] || r.dist)}</td><td class="left">${esc(r.name)}</td>` +
+      PSR_COLS.map(([b]) => `<td><input type="number" min="0" step="${b === "sec" ? "0.01" : "1"}" class="psrIn" data-key="${esc(key)}" data-b="${b}" value="${esc(t[b] ?? "")}"></td>`).join("") + `</tr>`;
+    seen.add(r.dist);
+  }
+  h += `<tr class="sum"><td>Sum of salesmen</td><td></td>${PSR_COLS.map(([b]) => `<td id="psrSum_${b}"></td>`).join("")}</tr>`;
+  $("psrTargets").innerHTML = h;
+  document.querySelectorAll(".psrIn").forEach((i) => (i.oninput = psrSums));
+  psrSums();
+}
+function readPsrInputs() {
+  const out = {};
+  document.querySelectorAll(".psrIn").forEach((i) => {
+    if (i.value === "") return;
+    (out[i.dataset.key] = out[i.dataset.key] || {})[i.dataset.b] = i.value;
+  });
+  return out;
+}
+function psrSums() {
+  const t = readPsrInputs(), area = { sec: $("t_sec").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value };
+  const parts = [];
+  for (const [b, label] of PSR_COLS) {
+    const sum = Object.values(t).reduce((a, x) => a + (num(x[b]) || 0), 0);
+    const cell = $(`psrSum_${b}`);
+    if (cell) cell.textContent = b === "sec" ? sum.toFixed(2) : int(sum);
+    parts.push(`${label}: ${b === "sec" ? sum.toFixed(2) : int(sum)} of ${area[b] || "-"}`);
+  }
+  $("psrSum").textContent = "Salesmen add up to: " + parts.join(" · ") + " (area targets above, not linked).";
+}
+
 function saveSettingsForm() {
   const s = editing.s;
   s.greeting = $("s_greeting").value.trim();
   s.hq = $("s_hq").value.trim();
   s.targets = { sec: $("t_sec").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value };
+  s.psr_targets = readPsrInputs();
   document.querySelectorAll(".card.dbb").forEach((card) => {
     const k = card.dataset.key;
     s.dbb[k].label = card.querySelector(".dbbLabel").value.trim() || s.dbb[k].label;
@@ -519,6 +600,14 @@ function wire() {
   $("setMonth").onchange = (e) => renderSettingsKeep(e.target.value);
   wireDbbCards();
   $("saveSettings").onclick = saveSettingsForm;
+  $("copyPsr").onclick = () => {
+    const all = allSettings(), cur = editing.month;
+    const prev = Object.keys(all).filter((m) => m < cur && Object.keys(all[m].psr_targets || {}).length).sort().pop();
+    if (!prev) { alert("No earlier month has salesman targets."); return; }
+    renderPsrInputs(all[prev].psr_targets);
+    $("settingsSaved").textContent = `Copied from ${monthName(prev)}. Click Save settings to keep them.`;
+  };
+  ["t_sec", "t_dbb1", "t_dbb2", "t_tlsd", "t_eco"].forEach((id) => $(id).addEventListener("input", () => { if ($("psrSum_sec")) psrSums(); }));
 }
 function renderSettingsKeep(m) { editing = { month: m }; renderSettings(); }
 

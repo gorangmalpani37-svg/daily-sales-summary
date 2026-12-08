@@ -4,6 +4,7 @@ process(src, out, report_date, spec) reads the CombinedSalesData file, works out
 the daily message and the Summary tab need, writes "<file> + Summary tab" to `out`, and returns
 a plain dict (sent to the page as JSON). Runs the same in normal Python, so it is tested here.
 """
+import calendar
 import datetime as dt
 import zipfile
 from collections import defaultdict
@@ -78,7 +79,52 @@ def file_dates(src):
     return sorted({r["_date"].isoformat() for t in tabs for r in t["rows"] if r["_date"]})
 
 
-def process(src, out=None, report_date=None, spec=None, codes=None, total_label=None):
+# salesman target table: (block key in the targets, key in a salesman row, key in the area total)
+TARGET_BLOCKS = [("sec", "mtd", "MTD"), ("dbb1", "dbb1", "DBB1"), ("dbb2", "dbb2", "DBB2"),
+                 ("tlsd", "tlsd", "TLSD"), ("eco", "eco", "ECO")]
+
+
+def _target(v):
+    """A typed target; empty, 0 or not a number = no target."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+def _block(tgt, ach, lakh=False):
+    a = ach / 1e5 if lakh else ach  # secondary is shown in lakh, like the team message
+    if tgt is None:
+        return {"tgt": None, "ach": round(a, 2), "pct": None, "bal": None}
+    return {"tgt": tgt, "ach": round(a, 2), "pct": a / tgt, "bal": round(max(0.0, tgt - a), 2)}
+
+
+def target_rows(salesmen, total, targets, n_dists, total_label):
+    """The salesman target table: per block target / ach / ach% / balance, then an all-distributors row
+    whose target is the sum of the shown salesmen's targets and whose ach is the area total."""
+    targets = targets or {}
+    order = []
+    for s in salesmen:
+        if s["dist"] not in order:
+            order.append(s["dist"])
+    rows, sums = [], {b: None for b, _, _ in TARGET_BLOCKS}
+    for s in sorted(salesmen, key=lambda s: (order.index(s["dist"]), -s["mtd"])):
+        t = targets.get(f'{s["dist"]}|{s["name"].strip()}') or {}
+        row = {"dist": s["dist"], "name": s["name"], "total": False}
+        for b, sk, _ in TARGET_BLOCKS:
+            tgt = _target(t.get(b))
+            row[b] = _block(tgt, s[sk], lakh=(b == "sec"))
+            if tgt is not None:
+                sums[b] = (sums[b] or 0) + tgt
+        rows.append(row)
+    tot = {"dist": f"All {n_dists} ({total_label})", "name": "", "total": True}
+    for b, _, tk in TARGET_BLOCKS:
+        tot[b] = _block(sums[b], total[tk], lakh=(b == "sec"))
+    return rows + [tot]
+
+
+def process(src, out=None, report_date=None, spec=None, codes=None, total_label=None, psr_targets=None):
     B.make_dbb(spec or DEFAULT_SPEC)
     if codes is not None or total_label:
         B.set_codes(codes, total_label)
@@ -120,6 +166,8 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         "total_label": B.TOTAL_LABEL,
         "dbb_detail": sum(len(t["dbb_detail"]) for t in tabs),
         "items": _items(tabs, rd),
+        "targets_table": target_rows(salesmen, total, psr_targets, len(codes), B.TOTAL_LABEL),
+        "pace": rd.day / calendar.monthrange(rd.year, rd.month)[1],
     }
     if out:
         with zipfile.ZipFile(src) as z:
@@ -129,7 +177,7 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         while f'name="{name}"' in wb:  # file already has a Summary tab (an earlier output)
             n += 1
             name = f"{ST.TAB} {n}"
-        sheet = ST.layout(tabs, rd, st)
+        sheet = ST.layout(tabs, rd, st, targets_table=result["targets_table"])
         changed = X.inject(src, out, name, sheet.xml(tab_color=ST.NAVY), st.patched(), position=0)
         X.verify(src, out, changed)
         result["tab_name"] = name

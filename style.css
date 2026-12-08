@@ -74,6 +74,12 @@ label.field input { width: 60%; }
 .tbl td.dist { color: var(--navy); font-weight: 600; text-align: left; }
 .tbl td.left { text-align: left; }
 .tbl .nil { color: #a5adbb; font-style: italic; }
+.tbl td.good { color: #1e7e45; font-weight: 700; }
+.tbl td.behind { color: #b26a00; font-weight: 700; }
+.tbl.targets th.blk, .tbl.targets td.blk { border-left: 2px solid #c9d3e3; }
+.tbl.targets th { font-size: 12px; }
+.tbl.inputs td input { width: 90px; text-align: right; padding: 5px 7px; }
+.tbl.inputs tr.sum td { background: var(--gold) !important; font-weight: 700; }
 
 .pace-row { display: grid; grid-template-columns: 120px 1fr 150px; gap: 12px; align-items: center; margin: 10px 0; }
 .pace-name { font-weight: 600; color: var(--navy); }
@@ -105,3 +111,4 @@ label.field input { width: 60%; }
 .dbbList .empty button { margin: 0 4px; padding: 4px 10px; }
 .help ul { margin: 0; padding-left: 18px; line-height: 1.6; }
 .filters label.inline input { width: auto; }
+.tbl.targets td, .tbl.targets th { padding: 6px 7px; }

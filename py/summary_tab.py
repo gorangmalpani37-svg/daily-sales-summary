@@ -9,6 +9,7 @@ for byte, see xlsx_tab.py. Numbers are values worked out by sales_core.py.
 Usage: python summary_tab.py "<CombinedSalesData ...xlsx>" [--date YYYY-MM-DD] [--out path]
 """
 import argparse
+import calendar
 import datetime as dt
 import os
 import sys
@@ -39,7 +40,7 @@ def daily(tab, rd):
     return out
 
 
-def layout(tabs, rd, st):
+def layout(tabs, rd, st, targets_table=None):
     S = X.Sheet()
     for c, w in {1: 22, 2: 48, 3: 16, 4: 16, 5: 16, 6: 16, 7: 16, 8: 12, 9: 13}.items():
         S.widths[c] = w
@@ -168,6 +169,50 @@ def layout(tabs, rd, st):
     S.set(r, 7, sum(sm[c]["DBB1"] for c in codes), body(**gold_b, fmt="#,##0", h="right"))
     S.set(r, 8, sum(sm[c]["DBB2"] for c in codes), body(**gold_b, fmt="#,##0", h="right"))
     S.set(r, 9, 1.0 if total_mtd else None, body(**gold_b, fmt="0.0%", h="right"))
+
+    # ---------------- salesman targets (only when some target is set) ----------------
+    blocks = [("sec", "target", "ach", "ach%", "balance"), ("dbb1", "DBB1 TGT", "DBB1 ACH", "ACH%", "BALANCE"),
+              ("dbb2", "DBB2 TGT", "DBB2 ACH", "ACH%", "BALANCE"), ("tlsd", "TLSD TGT", "TLSD ACH", "ACH%", "BALANCE"),
+              ("eco", "ECO TGT", "ECO ACH", "ACH%", "BALANCE")]
+    if targets_table and any(row[b[0]]["tgt"] is not None for row in targets_table for b in blocks):
+        pace = rd.day / calendar.monthrange(rd.year, rd.month)[1]
+        last = 2 + 4 * len(blocks)
+        for c in range(10, last + 1):
+            S.widths.setdefault(c, 11)
+        r += 2
+        S.heights[r] = 22
+        S.merge(r, 1, r, last, f"SALESMAN TARGETS (month to date; secondary in ₹ lakh; ach% green = on pace for day {rd.day} of the month)", sect)
+        r += 1
+        S.heights[r] = 30
+        for i, h in enumerate(["Distributor", "Salesman"] + [h for b in blocks for h in b[1:]], 1):
+            S.set(r, i, h, head_l if i <= 2 else head)
+        seen = set()
+        for row in targets_table:
+            r += 1
+            S.heights[r] = 18
+            if row["total"]:
+                kw = dict(fill=GOLD, bold=True)
+                S.set(r, 1, row["dist"], body(**kw, indent=1))
+                S.set(r, 2, None, body(**kw))
+            else:
+                kw = dict(fill=BAND if codes.index(row["dist"]) % 2 else None)
+                name_of = {t["code"]: NAMES.get(t["code"], t["partner"]) for t in tabs}
+                S.set(r, 1, name_of[row["dist"]] if row["dist"] not in seen else None, body(**kw, bold=True, color=NAVY, indent=1))
+                seen.add(row["dist"])
+                S.set(r, 2, row["name"].title() if row["name"].isupper() else row["name"], body(**kw, indent=1))
+            c = 3
+            for b in blocks:
+                v = row[b[0]]
+                num = "0.00" if b[0] == "sec" else "#,##0"
+                S.set(r, c, v["tgt"], body(**kw, fmt=num, h="right"))
+                S.set(r, c + 1, v["ach"], body(**kw, fmt=num, h="right"))
+                if v["pct"] is None:
+                    S.set(r, c + 2, None, body(**kw))
+                else:
+                    S.set(r, c + 2, v["pct"], body(**kw, fmt="0%", h="right",
+                                                    color="1E7E45" if v["pct"] >= pace else "B26A00"))
+                S.set(r, c + 3, v["bal"], body(**kw, fmt=num, h="right"))
+                c += 4
 
     # ---------------- day by day ----------------
     r += 2

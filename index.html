@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -73,6 +73,12 @@
       </div>
 
       <div class="card">
+        <h2>Salesman targets <span class="muted small">(month to date · secondary in ₹ lakh · ach% green = on pace)</span></h2>
+        <div id="targetsNoneNote" class="muted small hidden" style="margin-bottom:8px">No salesman targets set for this month yet. Add them in <a href="#" id="goPsr">Settings</a>.</div>
+        <div class="scroll"><table id="targetsTable" class="tbl targets"></table></div>
+      </div>
+
+      <div class="card">
         <h2>Day by day <span class="muted small">(sale billed)</span></h2>
         <div id="dayBars"></div>
       </div>
@@ -120,6 +126,11 @@
         <label class="field">DBB 1 <input id="t_dbb1" type="number" step="1" min="0"></label>
         <label class="field">DBB 2 <input id="t_dbb2" type="number" step="1" min="0"></label>
       </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Salesman targets for the month</h2><button type="button" id="copyPsr">Copy last month's</button></div>
+      <div class="scroll"><table id="psrTargets" class="tbl inputs"></table></div>
+      <div class="muted small" id="psrSum" style="margin-top:8px"></div>
     </div>
     <div class="card">
       <h2>Distributors <span class="muted small">(same every month)</span></h2>
@@ -190,6 +201,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
