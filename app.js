@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "9";
+const VER = "10";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py", "brands.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -290,28 +290,41 @@ function renderTargets(res, st) {
 }
 
 // ---------------------------------------------------------------- brands
-const noBy = (rows) => (rows || []).map(({ by, ...r }) => r);
+// rows come as a tree (path = [brand, sub-brand, product] or [category, (type), pack, product]).
+// Saved days keep everything above the product level, without the per-distributor split.
+const noBy = (rows) => (rows || []).filter((r) => !r.leaf).map(({ by, ...r }) => r);
 const BRAND_KEYS = ["today_pcs", "today_val", "mtd_pcs", "mtd_val", "outlets"];
-const folded = new Set();
+const toggled = new Set();   // nodes the user opened or closed by hand
+let allProducts = false;     // "Show every product"
+const keyOf = (r) => r.path.join("|");
+function isOpen(r) {           // a node holding products starts closed, the rest open
+  const def = !(r.has_kids && !r.leaf && r.kidsAreLeaves) || allProducts;
+  return toggled.has(keyOf(r)) ? !def : def;
+}
 function brandRows(rows, code) {
+  const kidsLeaf = new Set(rows.filter((r) => r.leaf).map((r) => r.path.slice(0, -1).join("|")));
+  rows = rows.map((r) => ({ ...r, kidsAreLeaves: kidsLeaf.has(keyOf(r)) }));
   if (!code) return rows;
   return rows.map((r) => ({ ...r, ...(r.by[code] || Object.fromEntries(BRAND_KEYS.map((k) => [k, 0]))) }))
     .filter((r) => r.level === "total" || r.mtd_pcs || r.mtd_val);
 }
-function brandTableHtml(rows, id, gHead, cHead, total_label, n) {
+function brandTableHtml(rows, gHead, cHead, total_label, n) {
   const tot = rows.find((r) => r.level === "total") || {};
   const share = (v) => (tot.mtd_val ? `${((v / tot.mtd_val) * 100).toFixed(1)}%` : "");
   const pcs = (v) => (v ? int(v) : '<span class="nil">-</span>');
   const val = (v) => (v ? inr(v) : '<span class="nil">-</span>');
+  const open = {};
+  for (const r of rows) if (r.level !== "total") open[keyOf(r)] = isOpen(r);
+  const shown = (r) => r.path.slice(0, -1).every((_, i) => open[r.path.slice(0, i + 1).join("|")] !== false);
   let h = `<tr><th>${gHead}</th><th style="text-align:left">${cHead}</th><th>Today pcs</th><th>Today ₹</th><th>MTD pcs</th><th>MTD ₹</th><th>Outlets</th><th>Share</th></tr>`;
   for (const r of rows) {
-    const key = `${id}|${r.group}`;
     const cells = `<td>${pcs(r.today_pcs)}</td><td>${val(r.today_val)}</td><td>${int(r.mtd_pcs)}</td><td>${inr(r.mtd_val)}</td><td>${int(r.outlets)}</td><td>${share(r.mtd_val)}</td>`;
-    if (r.level === "total") h += `<tr class="totrow"><td>All ${n} (${esc(total_label)})</td><td></td>${cells}</tr>`;
-    else if (r.level === "group") {
-      const kids = rows.some((x) => x.level === "child" && x.group === r.group);
-      h += `<tr class="bgroup ${kids ? "fold" : ""} ${folded.has(key) ? "folded" : ""}" data-key="${esc(key)}"><td>${kids ? '<span class="arrow"></span>' : ""}${esc(r.name)}</td><td></td>${cells}</tr>`;
-    } else h += `<tr class="bchild ${folded.has(key) ? "hidden" : ""}" data-key="${esc(key)}"><td></td><td class="left">${esc(r.name)}</td>${cells}</tr>`;
+    if (r.level === "total") { h += `<tr class="totrow"><td>All ${n} (${esc(total_label)})</td><td></td>${cells}</tr>`; continue; }
+    const arrow = r.has_kids ? `<span class="arrow ${open[keyOf(r)] ? "" : "shut"}"></span>` : "";
+    const cls = ["d" + r.depth, r.has_kids ? "fold" : "", r.leaf ? "leaf" : "", r.depth === 0 ? "bgroup" : "", shown(r) ? "" : "hidden"].join(" ");
+    const name = r.depth === 0 ? `<td>${arrow}${esc(r.name)}</td><td></td>`
+      : `<td></td><td class="left" style="padding-left:${10 + 18 * (r.depth - 1)}px">${arrow}${esc(r.name)}</td>`;
+    h += `<tr class="${cls}" data-key="${esc(keyOf(r))}">${name}${cells}</tr>`;
   }
   return h;
 }
@@ -321,11 +334,12 @@ function renderBrands(res) {
     res.dists.map((d) => `<option value="${d.code}" ${d.code === cur ? "selected" : ""}>${esc(d.name)}</option>`).join("");
   const code = sel.value, n = code ? 1 : res.codes.length;
   const label = code ? (res.dists.find((d) => d.code === code) || {}).name || code : res.total_label;
-  $("brandTable").innerHTML = brandTableHtml(brandRows(res.brands || [], code), "b", "Brand", "Sub-brand", label, n);
-  $("typeTable").innerHTML = brandTableHtml(brandRows(res.types || [], code), "t", "Category", "Product type", label, n);
+  $("brandTable").innerHTML = brandTableHtml(brandRows(res.brands || [], code), "Brand", "Sub-brand / product", label, n);
+  $("typeTable").innerHTML = brandTableHtml(brandRows(res.types || [], code), "Category", "Type / pack size / product", label, n);
+  $("allProducts").textContent = allProducts ? "Hide products" : "Show every product";
   document.querySelectorAll("#brandTable tr.fold, #typeTable tr.fold").forEach((tr) => tr.onclick = () => {
     const k = tr.dataset.key;
-    folded.has(k) ? folded.delete(k) : folded.add(k);
+    toggled.has(k) ? toggled.delete(k) : toggled.add(k);
     renderBrands(S.res);
   });
 }
@@ -333,10 +347,10 @@ function renderBrands(res) {
 function exportBrandsCsv() {
   const rec = record();
   const days = Object.values(rec).filter((r) => r.brands).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const lines = [["Date", "Table", "Group", "Name", "Level", "Today pcs", "Today value", "MTD pcs", "MTD value", "Outlets"]];
+  const lines = [["Date", "Table", "Path", "Name", "Today pcs", "Today value", "MTD pcs", "MTD value", "Outlets"]];
   for (const d of days) {
     for (const [tbl, rows] of [["Brand", d.brands], ["Product type", d.types || []]]) {
-      for (const r of rows) lines.push([d.date, tbl, r.level === "total" ? "" : r.group, r.name, r.level,
+      for (const r of rows) lines.push([d.date, tbl, (r.path || [r.group]).join(" > "), r.name,
         r.today_pcs, r.today_val, r.mtd_pcs, r.mtd_val, r.outlets]);
     }
   }
@@ -694,6 +708,7 @@ function wire() {
   $("exportBtn").onclick = exportRecord;
   $("exportBrands").onclick = exportBrandsCsv;
   $("brandDist").onchange = () => S.res && renderBrands(S.res);
+  $("allProducts").onclick = () => { allProducts = !allProducts; toggled.clear(); S.res && renderBrands(S.res); };
   $("backupBtn").onclick = () => download(new Blob([JSON.stringify({ settings: allSettings(), record: record(), made: new Date().toISOString() }, null, 1)],
     { type: "application/json" }), `Sales summary backup ${new Date().toISOString().slice(0, 10)}.json`);
   $("restoreFile").onchange = async (e) => {

@@ -228,7 +228,7 @@ def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
         S.merge(r, 1, r, max(NCOL, last), heading, sect)
         r += 1
         S.heights[r] = 30
-        hdr = [g_head, c_head, "Today pcs", "Today ₹", "MTD pcs", "MTD ₹", "Outlets (MTD)", "Share of MTD ₹"]
+        hdr = [g_head, c_head, "Today pcs", "Today ₹", "MTD pcs", "MTD ₹", "Outlets (distribution)", "Share of MTD ₹"]
         hdr += [f"{c} MTD pcs" for c in codes]
         for i, h in enumerate(hdr, 1):
             S.set(r, i, h, head_l if i <= 2 else head)
@@ -240,14 +240,18 @@ def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
                 kw = dict(fill=GOLD, bold=True)
                 S.set(r, 1, f"All {len(codes)} ({B.TOTAL_LABEL})", body(**kw, indent=1))
                 S.set(r, 2, None, body(**kw))
-            elif lv == "group":
+            elif row["depth"] == 0:
                 kw = dict(fill=LIGHT, bold=True)
                 S.set(r, 1, row["name"], body(**kw, color=NAVY, indent=1))
                 S.set(r, 2, None, body(**kw))
+            elif row["has_kids"]:
+                kw = dict(fill=BAND, bold=True)
+                S.set(r, 1, None, body(**kw))
+                S.set(r, 2, row["name"], body(**kw, indent=2 * row["depth"] - 1))
             else:
                 kw = {}
                 S.set(r, 1, None, body())
-                S.set(r, 2, row["name"], body(indent=2))
+                S.set(r, 2, row["name"], body(indent=2 * row["depth"]))
             pcs = lambda v: int(v) if float(v).is_integer() else v
             for c, (key, fmt) in enumerate([("today_pcs", "#,##0"), ("today_val", INR), ("mtd_pcs", "#,##0"),
                                             ("mtd_val", INR), ("outlets", "#,##0")], 3):
@@ -262,9 +266,10 @@ def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
                 S.set(r, 9 + i, pcs(v) if v else "-", body(**kw, fmt="#,##0", h="right" if v else "center",
                                                           color="000000" if v else GREY))
 
-    brand_section(brands, "BRAND AND SUB-BRAND (today and month to date, GT Retail + Wholesale)", "Brand", "Sub-brand")
-    brand_section(types, "BY PRODUCT TYPE (Hair Care split into shampoo, conditioner ... by product name)",
-                  "Category", "Product type")
+    brand_section(brands, "BRAND > SUB-BRAND > PRODUCT (today and month to date; outlets = distribution)",
+                  "Brand", "Sub-brand / product")
+    brand_section(types, "CATEGORY > PACK SIZE > PRODUCT (Hair Care also by shampoo, conditioner ...; hair colour by pack style)",
+                  "Category", "Type / pack size / product")
 
     # ---------------- day by day ----------------
     r += 2

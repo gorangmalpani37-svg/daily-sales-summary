@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="top">
@@ -80,11 +80,12 @@
 
       <div class="card">
         <div class="card-head">
-          <h2>Brand and sub-brand <span class="muted small">(click a brand to fold it)</span></h2>
-          <select id="brandDist" aria-label="Distributor"></select>
+          <h2>Brand and sub-brand <span class="muted small">(click a row to open or close it · outlets = distribution)</span></h2>
+          <div class="buttons"><button type="button" id="allProducts">Show every product</button>
+          <select id="brandDist" aria-label="Distributor"></select></div>
         </div>
         <div class="scroll"><table id="brandTable" class="tbl brands"></table></div>
-        <h2 style="margin-top:18px">By product type <span class="muted small">(Hair Care split into shampoo, conditioner and more)</span></h2>
+        <h2 style="margin-top:18px">By category and pack size <span class="muted small">(Hair Care by shampoo, conditioner …; hair colour by pack style)</span></h2>
         <div class="scroll"><table id="typeTable" class="tbl brands"></table></div>
       </div>
 
@@ -225,6 +226,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
