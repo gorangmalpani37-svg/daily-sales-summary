@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "5";
+const VER = "6";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -423,8 +423,7 @@ function renderDbbList(card) {
   const { items, isOn } = dbbState(card);
   const list = card.querySelector(".dbbList"), count = card.querySelector(".dbbCount");
   if (!items.length) {
-    list.innerHTML = `<div class="empty">No products yet. <button type="button" class="loadFile">Choose a file</button> to load its products.</div>`;
-    list.querySelector(".loadFile").onclick = () => $("file").click();
+    list.innerHTML = `<div class="empty">No products yet. They show here after a file is processed on the Today page.</div>`;
     count.textContent = "";
     return;
   }
@@ -494,8 +493,7 @@ function renderPsr() {
     all.map((r) => `<option value="${esc(r.key)}">${esc(distName(r.dist))} · ${esc(r.name)}</option>`).join("");
   who.value = all.some((r) => r.key === cur) ? cur : "";
   if (!all.length) {
-    $("psrTargets").innerHTML = `<tr><td class="left muted">No salesmen yet. <button type="button" class="psrLoad">Choose a file</button> to list them.</td></tr>`;
-    document.querySelector(".psrLoad").onclick = () => $("file").click();
+    $("psrTargets").innerHTML = `<tr><td class="left muted psrNone">No salesmen yet. They show here after a file is processed on the Today page.</td></tr>`;
     $("psrSum").textContent = "";
     return;
   }
@@ -574,7 +572,7 @@ function show(view) {
   if (view === "settings") { editing = null; renderSettings(); }
 }
 
-// one-time setup link: #setup=<base64 json {month, greeting, hq, targets, spark, dbb, codes, total_label}>
+// one-time setup link: #setup=<base64 json {month, greeting, hq, targets, spark, dbb, codes, total_label, salesmen}>
 function applySetupLink() {
   const m = location.hash.match(/^#setup=(.+)$/);
   if (!m) return;
@@ -586,9 +584,10 @@ function applySetupLink() {
     if (cfg.targets) s.targets = { ...s.targets, ...cfg.targets };
     if (cfg.dbb) s.dbb = cfg.dbb;
     storeSettings(month, s);
-    if (cfg.codes || cfg.total_label) {
-      const g = general();
-      save(KEY.general, { ...g, codes: cfg.codes || g.codes, total_label: cfg.total_label || g.total_label });
+    if (cfg.codes || cfg.total_label || cfg.salesmen) {
+      const g = general(), known = [...(g.salesmen || [])];
+      for (const r of cfg.salesmen || []) if (!known.some((k) => k.dist === r.dist && k.name.trim() === r.name.trim())) known.push(r);
+      save(KEY.general, { ...g, codes: cfg.codes || g.codes, total_label: cfg.total_label || g.total_label, salesmen: known });
     }
   } catch (e) { console.warn("setup link ignored", e); }
   history.replaceState(null, "", location.pathname);
