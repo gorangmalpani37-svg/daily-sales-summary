@@ -134,14 +134,40 @@
         <h2>DBB 1 products</h2>
         <label class="field">Name <input class="dbbLabel" type="text"></label>
         <div class="dbbMode muted small"></div>
-        <input class="dbbSearch" type="text" placeholder="Search products in the last file…">
+        <div class="filters">
+          <select class="fBrand" title="Brand"></select>
+          <select class="fSub" title="Sub-brand"></select>
+          <select class="fCat" title="Category"></select>
+        </div>
+        <div class="filters">
+          <input class="dbbSearch" type="text" placeholder="Search, e.g. 80ml or UV 23g">
+          <label class="inline small"><input type="checkbox" class="fTicked"> Ticked only</label>
+        </div>
+        <div class="filters">
+          <button type="button" class="tickAll">Tick all shown</button>
+          <button type="button" class="untickAll">Untick all shown</button>
+          <span class="dbbCount muted small"></span>
+        </div>
         <div class="dbbList"></div>
       </div>
       <div class="card dbb" data-key="DBB2">
         <h2>DBB 2 products</h2>
         <label class="field">Name <input class="dbbLabel" type="text"></label>
         <div class="dbbMode muted small"></div>
-        <input class="dbbSearch" type="text" placeholder="Search products in the last file…">
+        <div class="filters">
+          <select class="fBrand" title="Brand"></select>
+          <select class="fSub" title="Sub-brand"></select>
+          <select class="fCat" title="Category"></select>
+        </div>
+        <div class="filters">
+          <input class="dbbSearch" type="text" placeholder="Search, e.g. 80ml or UV 23g">
+          <label class="inline small"><input type="checkbox" class="fTicked"> Ticked only</label>
+        </div>
+        <div class="filters">
+          <button type="button" class="tickAll">Tick all shown</button>
+          <button type="button" class="untickAll">Untick all shown</button>
+          <span class="dbbCount muted small"></span>
+        </div>
         <div class="dbbList"></div>
       </div>
     </div>

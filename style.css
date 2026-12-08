@@ -96,7 +96,12 @@ label.field input { width: 60%; }
 .dbbList label { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer; }
 .dbbList label:last-child { border-bottom: 0; }
 .dbbList label.on { background: #eef5ff; }
-.dbbList .pcs { margin-left: auto; color: var(--muted); }
+.dbbList .pcs { margin-left: auto; color: var(--muted); white-space: nowrap; }
 .dbbList .empty { padding: 12px; color: var(--muted); font-size: 12px; }
-.dbbSearch { width: 100%; margin-top: 6px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.filters select { flex: 1; min-width: 110px; }
+.filters .dbbSearch { flex: 1; min-width: 160px; }
+.dbbCount { margin-left: auto; }
+.dbbList .empty button { margin: 0 4px; padding: 4px 10px; }
 .help ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+.filters label.inline input { width: auto; }

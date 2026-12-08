@@ -25,7 +25,7 @@ NAMES = ST.NAMES
 def _items(tabs, rd):
     """Every product billed GT-Retail this month, with pieces and which DBB it counts for now."""
     start = rd.replace(day=1)
-    pcs, brand = defaultdict(float), {}
+    pcs, info = defaultdict(float), {}
     hit = {k: set() for k in B.DBB}
     for t in tabs:
         for r in t["rows"]:
@@ -35,7 +35,9 @@ def _items(tabs, rd):
             if not lot:
                 continue
             pcs[lot] += float(r.get("Quantity") or 0)
-            brand.setdefault(lot, B.norm(r.get("Brand")))
+            # brand / sub-brand / category feed the filters on the Settings page
+            info.setdefault(lot, {"item": B.norm(r.get("Item")), "brand": B.norm(r.get("Brand")),
+                                  "sub": B.norm(r.get("Sub-Brand")), "cat": B.norm(r.get("Category"))})
             for k, (_label, rule) in B.DBB.items():
                 if rule(r):
                     hit[k].add(lot)
@@ -45,7 +47,7 @@ def _items(tabs, rd):
             for name, rule in B.AUTO_RULES.items():
                 if B.norm(r.get("Item Lot")) in pcs and rule(r):
                     auto[name].add(B.norm(r.get("Item Lot")))
-    return [{"lot": lot, "brand": brand[lot], "pcs": round(q, 2),
+    return [{"lot": lot, **info[lot], "pcs": round(q, 2),
              **{k.lower(): lot in hit[k] for k in B.DBB},
              **{"auto_" + name: lot in auto[name] for name in auto}}
             for lot, q in sorted(pcs.items(), key=lambda kv: kv[0].lower())]

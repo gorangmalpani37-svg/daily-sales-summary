@@ -155,6 +155,7 @@ function run(reportDate) {
   $("spark").value = st.spark;
   renderToday();
   saveSnapshot();
+  if (editing && !$("view-settings").classList.contains("hidden")) renderSettingsKeep(editing.month);
 }
 
 function saveSnapshot() {
@@ -321,17 +322,29 @@ function renderSettings() {
   const g = general(), dists = (load(KEY.items, {}).dists) || [];
   $("s_total").value = g.total_label;
   $("distList").innerHTML = dists.length
-    ? dists.map((d) => `<label class="field">${esc(titleCase(d.partner))}<input class="distCode" data-partner="${esc(d.partner)}" value="${esc(g.codes[d.partner.toUpperCase()] || d.code)}"></label>`).join("")
+    ? dists.map((d) => `<label class="field">${esc(titleCase(d.partner))}<input type="text" class="distCode" data-partner="${esc(d.partner)}" value="${esc(g.codes[d.partner.toUpperCase()] || d.code)}"></label>`).join("")
     : `<div class="muted small">Process a file first to see its distributors here.</div>`;
 }
 const titleCase = (s) => String(s || "").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
-function renderDbb(card) {
+// DBB product pickers: filters (brand / sub-brand / category / search / ticked only) + tick all shown
+function dbbState(card) {
   const key = card.dataset.key, spec = editing.s.dbb[key];
-  card.querySelector(".dbbLabel").value = spec.label;
   const items = (load(KEY.items, {}).items) || [];
   const chosen = new Set(spec.items || []);
   const isOn = (it) => (spec.items ? chosen.has(it.lot) : !!it["auto_" + spec.auto]);
+  return { key, spec, items, isOn };
+}
+const uniq = (xs) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+function fillSelect(sel, allText, values) {
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${allText}</option>` + values.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  sel.value = values.includes(cur) ? cur : "";
+}
+
+function renderDbb(card) {
+  const { key, spec, items } = dbbState(card);
+  card.querySelector(".dbbLabel").value = spec.label;
   card.querySelector(".dbbMode").innerHTML = spec.items
     ? `Counting the <b>${spec.items.length}</b> ticked products. <a href="#" class="toAuto">Use the automatic rule instead</a>`
     : `Automatic: ${esc(AUTO_TEXT[spec.auto] || spec.auto)}. Ticking or unticking below switches to your own list.`;
@@ -342,21 +355,68 @@ function renderDbb(card) {
     editing.s.dbb[key] = { label: spec.label, auto };
     renderDbb(card);
   };
+  const brand = card.querySelector(".fBrand");
+  fillSelect(brand, "All brands", uniq(items.map((i) => i.brand)));
+  fillSelect(card.querySelector(".fSub"), "All sub-brands", uniq(items.filter((i) => !brand.value || i.brand === brand.value).map((i) => i.sub)));
+  fillSelect(card.querySelector(".fCat"), "All categories", uniq(items.map((i) => i.cat)));
+  renderDbbList(card);
+}
+
+function dbbShown(card, items, isOn) {
   const q = card.querySelector(".dbbSearch").value.trim().toLowerCase();
-  const list = card.querySelector(".dbbList");
+  const br = card.querySelector(".fBrand").value, sub = card.querySelector(".fSub").value, cat = card.querySelector(".fCat").value;
+  const onlyTicked = card.querySelector(".fTicked").checked;
+  return items.filter((it) => (!br || it.brand === br) && (!sub || it.sub === sub) && (!cat || it.cat === cat) &&
+    (!onlyTicked || isOn(it)) &&
+    (!q || [it.lot, it.item, it.brand, it.sub, it.cat].some((v) => (v || "").toLowerCase().includes(q))))
+    .sort((a, b) => (isOn(b) - isOn(a)) || a.lot.localeCompare(b.lot));
+}
+
+function setTicked(card, lots) {
+  const { key, spec } = dbbState(card);
+  editing.s.dbb[key] = { label: card.querySelector(".dbbLabel").value.trim() || spec.label, items: [...lots].sort(), auto: spec.auto };
+  renderDbb(card);
+}
+
+function renderDbbList(card) {
+  const { items, isOn } = dbbState(card);
+  const list = card.querySelector(".dbbList"), count = card.querySelector(".dbbCount");
   if (!items.length) {
-    list.innerHTML = `<div class="empty">Process a file first to see its products here.</div>`;
+    list.innerHTML = `<div class="empty">No products yet. <button type="button" class="loadFile">Choose a file</button> to load its products.</div>`;
+    list.querySelector(".loadFile").onclick = () => $("file").click();
+    count.textContent = "";
     return;
   }
-  const shown = items.filter((it) => !q || it.lot.toLowerCase().includes(q) || (it.brand || "").toLowerCase().includes(q))
-    .sort((a, b) => (isOn(b) - isOn(a)) || a.lot.localeCompare(b.lot));
-  list.innerHTML = shown.map((it) => `<label class="${isOn(it) ? "on" : ""}"><input type="checkbox" data-lot="${esc(it.lot)}" ${isOn(it) ? "checked" : ""}>` +
-    `<span>${esc(it.lot)} <span class="muted">· ${esc(it.brand)}</span></span><span class="pcs">${int(it.pcs)} pcs</span></label>`).join("");
+  const shown = dbbShown(card, items, isOn);
+  count.textContent = `${items.filter(isOn).length} ticked · showing ${shown.length} of ${items.length}`;
+  list.innerHTML = shown.length ? shown.map((it) => `<label class="${isOn(it) ? "on" : ""}"><input type="checkbox" data-lot="${esc(it.lot)}" ${isOn(it) ? "checked" : ""}>` +
+    `<span>${esc(it.lot)}${it.item && it.item !== it.lot ? ` <span class="muted">(${esc(it.item)})</span>` : ""}` +
+    `<span class="muted"> · ${esc(it.brand)}${it.sub ? " / " + esc(it.sub) : ""}</span></span><span class="pcs">${int(it.pcs)} pcs</span></label>`).join("")
+    : `<div class="empty">No product matches these filters.</div>`;
   list.querySelectorAll("input").forEach((box) => box.onchange = () => {
     const current = new Set(items.filter(isOn).map((it) => it.lot));
     box.checked ? current.add(box.dataset.lot) : current.delete(box.dataset.lot);
-    editing.s.dbb[key] = { label: card.querySelector(".dbbLabel").value || spec.label, items: [...current].sort(), auto: spec.auto };
-    renderDbb(card);
+    setTicked(card, current);
+  });
+}
+
+function wireDbbCards() {
+  document.querySelectorAll(".card.dbb").forEach((card) => {
+    card.querySelector(".dbbSearch").oninput = () => renderDbbList(card);
+    card.querySelector(".fTicked").onchange = () => renderDbbList(card);
+    card.querySelector(".fSub").onchange = () => renderDbbList(card);
+    card.querySelector(".fCat").onchange = () => renderDbbList(card);
+    card.querySelector(".fBrand").onchange = () => { card.querySelector(".fSub").value = ""; renderDbb(card); };
+    card.querySelector(".dbbLabel").oninput = (e) => { if (editing) editing.s.dbb[card.dataset.key].label = e.target.value; };
+    card.querySelector(".tickAll").onclick = () => {
+      const { items, isOn } = dbbState(card);
+      setTicked(card, new Set([...items.filter(isOn), ...dbbShown(card, items, isOn)].map((it) => it.lot)));
+    };
+    card.querySelector(".untickAll").onclick = () => {
+      const { items, isOn } = dbbState(card);
+      const drop = new Set(dbbShown(card, items, isOn).map((it) => it.lot));
+      setTicked(card, new Set(items.filter(isOn).map((it) => it.lot).filter((l) => !drop.has(l))));
+    };
   });
 }
 
@@ -453,7 +513,7 @@ function wire() {
     } catch { alert("That file is not a backup from this tool."); }
   };
   $("setMonth").onchange = (e) => renderSettingsKeep(e.target.value);
-  document.querySelectorAll(".dbbSearch").forEach((i) => i.oninput = () => renderDbb(i.closest(".card")));
+  wireDbbCards();
   $("saveSettings").onclick = saveSettingsForm;
 }
 function renderSettingsKeep(m) { editing = { month: m }; renderSettings(); }
