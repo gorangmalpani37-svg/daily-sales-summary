@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Sales Summary</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="title">Daily Sales Summary</div>
+    <div class="hq" id="hqLabel"></div>
+  </div>
+  <nav>
+    <button class="tab active" data-view="today">Today</button>
+    <button class="tab" data-view="month">Month</button>
+    <button class="tab" data-view="settings">Settings</button>
+  </nav>
+  <div class="status" id="status"><span class="dot"></span><span id="statusText">Getting ready…</span></div>
+</header>
+
+<main>
+  <!-- TODAY -->
+  <section id="view-today" class="view">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept=".xlsx">
+      <div class="drop-icon">⬆</div>
+      <div class="drop-main">Drop today's <b>CombinedSalesData</b> file here</div>
+      <div class="drop-sub">or click to choose it. The file stays on this computer.</div>
+    </label>
+    <div id="error" class="error hidden"></div>
+    <div id="targetsNote" class="note hidden"></div>
+
+    <div id="result" class="hidden">
+      <div class="bar">
+        <div>Report date
+          <select id="reportDate"></select>
+        </div>
+        <div class="muted" id="fileName"></div>
+        <div class="saved" id="savedBadge"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>Message for the team</h2>
+          <pre id="message" class="message"></pre>
+          <div class="row">
+            <label class="inline">Spark PSR count <input id="spark" type="number" min="0" step="1"></label>
+          </div>
+          <div class="row buttons">
+            <button class="primary" id="copyBtn">Copy message</button>
+            <a class="button" id="waBtn" target="_blank" rel="noopener">Open WhatsApp</a>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Month so far</h2>
+          <div id="pace"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Summary</h2>
+          <button class="primary" id="xlsxBtn">Download Excel with Summary tab</button>
+        </div>
+        <div class="scroll"><table id="summaryTable" class="tbl"></table></div>
+      </div>
+
+      <div class="card">
+        <h2>By salesman <span class="muted small">(month to date)</span></h2>
+        <div class="scroll"><table id="salesTable" class="tbl"></table></div>
+      </div>
+
+      <div class="card">
+        <h2>Day by day <span class="muted small">(sale billed)</span></h2>
+        <div id="dayBars"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MONTH -->
+  <section id="view-month" class="view hidden">
+    <div class="bar">
+      <div>Month <select id="monthSel"></select></div>
+      <div class="buttons">
+        <button id="exportBtn">Download record (Excel)</button>
+        <button id="backupBtn">Backup</button>
+        <label class="button">Restore<input type="file" id="restoreFile" accept=".json" hidden></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Progress against target</h2>
+      <div id="monthPace"></div>
+    </div>
+    <div class="card">
+      <h2>Saved days</h2>
+      <div class="scroll"><table id="recordTable" class="tbl"></table></div>
+      <p class="muted small">One line is saved each time a file is processed. Processing the same date again replaces that line.</p>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view hidden">
+    <div class="bar">
+      <div>Settings for <select id="setMonth"></select></div>
+      <div class="muted small">Targets and DBB products are kept month by month.</div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h2>Message</h2>
+        <label class="field">Greeting <input id="s_greeting" type="text"></label>
+        <label class="field">HQ name <input id="s_hq" type="text" placeholder="e.g. City HQ"></label>
+      </div>
+      <div class="card">
+        <h2>Targets for the month</h2>
+        <label class="field">Secondary (₹ lakh) <input id="t_sec" type="number" step="0.01" min="0"></label>
+        <label class="field">TLSD <input id="t_tlsd" type="number" step="1" min="0"></label>
+        <label class="field">ECO <input id="t_eco" type="number" step="1" min="0"></label>
+        <label class="field">DBB 1 <input id="t_dbb1" type="number" step="1" min="0"></label>
+        <label class="field">DBB 2 <input id="t_dbb2" type="number" step="1" min="0"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Distributors <span class="muted small">(same every month)</span></h2>
+      <div class="grid2">
+        <div id="distList"></div>
+        <div><label class="field">Name of the total column <input id="s_total" type="text" placeholder="Total"></label>
+          <div class="muted small">Short codes are the column names in the summary, e.g. DLS. The order follows the codes saved first.</div></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="card dbb" data-key="DBB1">
+        <h2>DBB 1 products</h2>
+        <label class="field">Name <input class="dbbLabel" type="text"></label>
+        <div class="dbbMode muted small"></div>
+        <input class="dbbSearch" type="text" placeholder="Search products in the last file…">
+        <div class="dbbList"></div>
+      </div>
+      <div class="card dbb" data-key="DBB2">
+        <h2>DBB 2 products</h2>
+        <label class="field">Name <input class="dbbLabel" type="text"></label>
+        <div class="dbbMode muted small"></div>
+        <input class="dbbSearch" type="text" placeholder="Search products in the last file…">
+        <div class="dbbList"></div>
+      </div>
+    </div>
+    <div class="row buttons">
+      <button class="primary" id="saveSettings">Save settings</button>
+      <span class="muted small" id="settingsSaved"></span>
+    </div>
+    <div class="card help">
+      <h2>How the numbers are counted</h2>
+      <ul>
+        <li><b>Today's Secondary / MTD Secondary:</b> sale value (CLP) billed today / this month, GT Retail + GT Wholesale. GT Selective is left out.</li>
+        <li><b>ECO:</b> shops billed this month. <b>TLSD:</b> lines billed this month.</li>
+        <li><b>DBB:</b> each day a shop was billed 2 or more pieces of the DBB products counts once (GT Retail only). 1 piece one day and 1 piece another day does not count.</li>
+        <li>Rupees in the message are in lakh, cut (not rounded) the way the team message has them: 1,44,552 is 1.44.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+"""Bridge between the web page (Pyodide, in the user's browser) and the tested report code.
+
+process(src, out, report_date, spec) reads the CombinedSalesData file, works out every number
+the daily message and the Summary tab need, writes "<file> + Summary tab" to `out`, and returns
+a plain dict (sent to the page as JSON). Runs the same in normal Python, so it is tested here.
+"""
+import datetime as dt
+import zipfile
+from collections import defaultdict
+
+import sales_core as B
+import summary_tab as ST
+import xlsx_tab as X
+
+# What the team message calls DBB 1 / DBB 2. On 8 Dec his message read "DBB 2 :- 40", which is the
+# UV 23g count for all 4 distributors, so the message's DBB 2 is UV 23g and DBB 1 is the Elseve
+# 80ml shampoos. (His pivot TABS are named the other way round; this is changeable in Settings.)
+DEFAULT_SPEC = {
+    "DBB1": {"label": "Elseve 80ml shampoo", "auto": "elseve80"},
+    "DBB2": {"label": "Garnier UV 23g", "auto": "uv23"},
+}
+NAMES = ST.NAMES
+
+
+def _items(tabs, rd):
+    """Every product billed GT-Retail this month, with pieces and which DBB it counts for now."""
+    start = rd.replace(day=1)
+    pcs, brand = defaultdict(float), {}
+    hit = {k: set() for k in B.DBB}
+    for t in tabs:
+        for r in t["rows"]:
+            if B.norm(r.get("Channel")) not in B.DBB_CHANNELS or not r["_date"] or not (start <= r["_date"] <= rd):
+                continue
+            lot = B.norm(r.get("Item Lot"))
+            if not lot:
+                continue
+            pcs[lot] += float(r.get("Quantity") or 0)
+            brand.setdefault(lot, B.norm(r.get("Brand")))
+            for k, (_label, rule) in B.DBB.items():
+                if rule(r):
+                    hit[k].add(lot)
+    auto = {name: set() for name in B.AUTO_RULES}
+    for t in tabs:
+        for r in t["rows"]:
+            for name, rule in B.AUTO_RULES.items():
+                if B.norm(r.get("Item Lot")) in pcs and rule(r):
+                    auto[name].add(B.norm(r.get("Item Lot")))
+    return [{"lot": lot, "brand": brand[lot], "pcs": round(q, 2),
+             **{k.lower(): lot in hit[k] for k in B.DBB},
+             **{"auto_" + name: lot in auto[name] for name in auto}}
+            for lot, q in sorted(pcs.items(), key=lambda kv: kv[0].lower())]
+
+
+def file_dates(src):
+    """Bill dates in the file (to pick the report date and its month before processing)."""
+    tabs = B.read_tabs(src)
+    return sorted({r["_date"].isoformat() for t in tabs for r in t["rows"] if r["_date"]})
+
+
+def process(src, out=None, report_date=None, spec=None, codes=None, total_label=None):
+    B.make_dbb(spec or DEFAULT_SPEC)
+    if codes is not None or total_label:
+        B.set_codes(codes, total_label)
+    rd = dt.date.fromisoformat(report_date) if report_date else None
+    tabs, rd = B.build(src, rd)
+    dates = sorted({r["_date"] for t in tabs for r in t["rows"] if r["_date"]})
+    codes = [t["code"] for t in tabs]
+    metrics = B.METRICS
+    dists = []
+    for t in tabs:
+        sm = t["summary"]
+        dists.append({"code": t["code"], "partner": t["partner"], "name": NAMES.get(t["code"], t["partner"].title()),
+                      **{m: sm.get(m) for m in metrics}})
+    total = {m: round(sum((d[m] or 0) for d in dists), 2) for m in metrics}
+    salesmen = []
+    for t in tabs:
+        for name, mtd, eco, lines in t["by_psr"]:
+            if name == "Grand Total":
+                continue
+            ex = t["psr_extra"][name]
+            salesmen.append({"dist": t["code"], "name": name, "today": ex["TODSEC"] or 0, "mtd": mtd,
+                             "eco": eco, "tlsd": lines, "dbb1": ex["DBB1"], "dbb2": ex["DBB2"]})
+    daily = []
+    per = {t["code"]: ST.daily(t, rd) for t in tabs}
+    for d in sorted({d for c in codes for d in per[c]}):
+        row = {"date": d.isoformat(), **{c: round(per[c].get(d, 0), 2) for c in codes}}
+        row["total"] = round(sum(row[c] for c in codes), 2)
+        daily.append(row)
+    result = {
+        "report_date": rd.isoformat(),
+        "month": rd.strftime("%Y-%m"),
+        "dates": [d.isoformat() for d in dates if d.strftime("%Y-%m") == rd.strftime("%Y-%m")],
+        "codes": codes,
+        "dists": dists,
+        "total": total,
+        "salesmen": salesmen,
+        "daily": daily,
+        "dbb_labels": {k: B.DBB[k][0] for k in B.DBB},
+        "total_label": B.TOTAL_LABEL,
+        "dbb_detail": sum(len(t["dbb_detail"]) for t in tabs),
+        "items": _items(tabs, rd),
+    }
+    if out:
+        with zipfile.ZipFile(src) as z:
+            st = X.Styles(z.read("xl/styles.xml").decode("utf-8"))
+            wb = z.read("xl/workbook.xml").decode("utf-8")
+        name, n = ST.TAB, 1
+        while f'name="{name}"' in wb:  # file already has a Summary tab (an earlier output)
+            n += 1
+            name = f"{ST.TAB} {n}"
+        sheet = ST.layout(tabs, rd, st)
+        changed = X.inject(src, out, name, sheet.xml(tab_color=ST.NAVY), st.patched(), position=0)
+        X.verify(src, out, changed)
+        result["tab_name"] = name
+    return result
