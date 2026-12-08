@@ -40,7 +40,7 @@ def daily(tab, rd):
     return out
 
 
-def layout(tabs, rd, st, targets_table=None):
+def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
     S = X.Sheet()
     for c, w in {1: 22, 2: 48, 3: 16, 4: 16, 5: 16, 6: 16, 7: 16, 8: 12, 9: 13}.items():
         S.widths[c] = w
@@ -213,6 +213,58 @@ def layout(tabs, rd, st, targets_table=None):
                                                     color="1E7E45" if v["pct"] >= pace else "B26A00"))
                 S.set(r, c + 3, v["bal"], body(**kw, fmt=num, h="right"))
                 c += 4
+
+    # ---------------- brand / sub-brand and product type ----------------
+    def brand_section(rows, heading, g_head, c_head):
+        nonlocal r
+        if not rows:
+            return
+        last = 8 + len(codes)
+        for c in range(10, last + 1):
+            S.widths.setdefault(c, 11)
+        tot_val = rows[-1]["mtd_val"] or 1
+        r += 2
+        S.heights[r] = 22
+        S.merge(r, 1, r, max(NCOL, last), heading, sect)
+        r += 1
+        S.heights[r] = 30
+        hdr = [g_head, c_head, "Today pcs", "Today ₹", "MTD pcs", "MTD ₹", "Outlets (MTD)", "Share of MTD ₹"]
+        hdr += [f"{c} MTD pcs" for c in codes]
+        for i, h in enumerate(hdr, 1):
+            S.set(r, i, h, head_l if i <= 2 else head)
+        for row in rows:
+            r += 1
+            S.heights[r] = 18
+            lv = row["level"]
+            if lv == "total":
+                kw = dict(fill=GOLD, bold=True)
+                S.set(r, 1, f"All {len(codes)} ({B.TOTAL_LABEL})", body(**kw, indent=1))
+                S.set(r, 2, None, body(**kw))
+            elif lv == "group":
+                kw = dict(fill=LIGHT, bold=True)
+                S.set(r, 1, row["name"], body(**kw, color=NAVY, indent=1))
+                S.set(r, 2, None, body(**kw))
+            else:
+                kw = {}
+                S.set(r, 1, None, body())
+                S.set(r, 2, row["name"], body(indent=2))
+            pcs = lambda v: int(v) if float(v).is_integer() else v
+            for c, (key, fmt) in enumerate([("today_pcs", "#,##0"), ("today_val", INR), ("mtd_pcs", "#,##0"),
+                                            ("mtd_val", INR), ("outlets", "#,##0")], 3):
+                v = row[key]
+                if key.startswith("today") and not v:
+                    S.set(r, c, "-", body(**kw, h="center", color=GREY))
+                else:
+                    S.set(r, c, pcs(v) if fmt == "#,##0" else v, body(**kw, fmt=fmt, h="right"))
+            S.set(r, 8, row["mtd_val"] / tot_val, body(**kw, fmt="0.0%", h="right"))
+            for i, code in enumerate(codes):
+                v = row["by"].get(code, {}).get("mtd_pcs")
+                S.set(r, 9 + i, pcs(v) if v else "-", body(**kw, fmt="#,##0", h="right" if v else "center",
+                                                          color="000000" if v else GREY))
+
+    brand_section(brands, "BRAND AND SUB-BRAND (today and month to date, GT Retail + Wholesale)", "Brand", "Sub-brand")
+    brand_section(types, "BY PRODUCT TYPE (Hair Care split into shampoo, conditioner ... by product name)",
+                  "Category", "Product type")
 
     # ---------------- day by day ----------------
     r += 2

@@ -114,3 +114,12 @@ label.field input { width: 60%; }
 .help ul { margin: 0; padding-left: 18px; line-height: 1.6; }
 .filters label.inline input { width: auto; }
 .tbl.targets td, .tbl.targets th { padding: 6px 7px; }
+
+/* brand / product type tables */
+.tbl.brands tr.bgroup td { background: #ddebf7 !important; color: var(--navy); font-weight: 700; }
+.tbl.brands tr.fold { cursor: pointer; }
+.tbl.brands tr.fold .arrow::before { content: "▾"; display: inline-block; width: 14px; }
+.tbl.brands tr.fold.folded .arrow::before { content: "▸"; }
+.tbl.brands tr.bchild td { background: #fff !important; }
+.tbl.brands tr.bchild td.left { padding-left: 22px; }
+.tbl.brands tr.hidden { display: none; }

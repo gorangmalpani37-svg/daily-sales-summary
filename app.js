@@ -3,8 +3,8 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "8";
-const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
+const VER = "9";
+const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py", "brands.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
   DBB1: { label: "Elseve 80ml shampoo", auto: "elseve80" },
@@ -174,6 +174,7 @@ function saveSnapshot() {
     total: res.total, dists: res.dists.map(({ code, name, ...m }) => ({ code, ...m })),
     targets: st.targets, spark, dbb_labels: res.dbb_labels,
     salesmen: res.salesmen, targets_table: res.targets_table, psr_targets: st.psr_targets,
+    brands: noBy(res.brands), types: noBy(res.types),
     message: buildMessage(res.total, st, spark),
   };
   save(KEY.record, rec);
@@ -195,6 +196,7 @@ function renderToday() {
   renderSummary(res, st);
   renderSalesmen(res);
   renderTargets(res, st);
+  renderBrands(res);
   renderDays(res);
 }
 
@@ -285,6 +287,61 @@ function renderTargets(res, st) {
     h += `</tr>`;
   }
   $("targetsTable").innerHTML = h;
+}
+
+// ---------------------------------------------------------------- brands
+const noBy = (rows) => (rows || []).map(({ by, ...r }) => r);
+const BRAND_KEYS = ["today_pcs", "today_val", "mtd_pcs", "mtd_val", "outlets"];
+const folded = new Set();
+function brandRows(rows, code) {
+  if (!code) return rows;
+  return rows.map((r) => ({ ...r, ...(r.by[code] || Object.fromEntries(BRAND_KEYS.map((k) => [k, 0]))) }))
+    .filter((r) => r.level === "total" || r.mtd_pcs || r.mtd_val);
+}
+function brandTableHtml(rows, id, gHead, cHead, total_label, n) {
+  const tot = rows.find((r) => r.level === "total") || {};
+  const share = (v) => (tot.mtd_val ? `${((v / tot.mtd_val) * 100).toFixed(1)}%` : "");
+  const pcs = (v) => (v ? int(v) : '<span class="nil">-</span>');
+  const val = (v) => (v ? inr(v) : '<span class="nil">-</span>');
+  let h = `<tr><th>${gHead}</th><th style="text-align:left">${cHead}</th><th>Today pcs</th><th>Today ₹</th><th>MTD pcs</th><th>MTD ₹</th><th>Outlets</th><th>Share</th></tr>`;
+  for (const r of rows) {
+    const key = `${id}|${r.group}`;
+    const cells = `<td>${pcs(r.today_pcs)}</td><td>${val(r.today_val)}</td><td>${int(r.mtd_pcs)}</td><td>${inr(r.mtd_val)}</td><td>${int(r.outlets)}</td><td>${share(r.mtd_val)}</td>`;
+    if (r.level === "total") h += `<tr class="totrow"><td>All ${n} (${esc(total_label)})</td><td></td>${cells}</tr>`;
+    else if (r.level === "group") {
+      const kids = rows.some((x) => x.level === "child" && x.group === r.group);
+      h += `<tr class="bgroup ${kids ? "fold" : ""} ${folded.has(key) ? "folded" : ""}" data-key="${esc(key)}"><td>${kids ? '<span class="arrow"></span>' : ""}${esc(r.name)}</td><td></td>${cells}</tr>`;
+    } else h += `<tr class="bchild ${folded.has(key) ? "hidden" : ""}" data-key="${esc(key)}"><td></td><td class="left">${esc(r.name)}</td>${cells}</tr>`;
+  }
+  return h;
+}
+function renderBrands(res) {
+  const sel = $("brandDist"), cur = sel.value;
+  sel.innerHTML = `<option value="">All distributors</option>` +
+    res.dists.map((d) => `<option value="${d.code}" ${d.code === cur ? "selected" : ""}>${esc(d.name)}</option>`).join("");
+  const code = sel.value, n = code ? 1 : res.codes.length;
+  const label = code ? (res.dists.find((d) => d.code === code) || {}).name || code : res.total_label;
+  $("brandTable").innerHTML = brandTableHtml(brandRows(res.brands || [], code), "b", "Brand", "Sub-brand", label, n);
+  $("typeTable").innerHTML = brandTableHtml(brandRows(res.types || [], code), "t", "Category", "Product type", label, n);
+  document.querySelectorAll("#brandTable tr.fold, #typeTable tr.fold").forEach((tr) => tr.onclick = () => {
+    const k = tr.dataset.key;
+    folded.has(k) ? folded.delete(k) : folded.add(k);
+    renderBrands(S.res);
+  });
+}
+
+function exportBrandsCsv() {
+  const rec = record();
+  const days = Object.values(rec).filter((r) => r.brands).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const lines = [["Date", "Table", "Group", "Name", "Level", "Today pcs", "Today value", "MTD pcs", "MTD value", "Outlets"]];
+  for (const d of days) {
+    for (const [tbl, rows] of [["Brand", d.brands], ["Product type", d.types || []]]) {
+      for (const r of rows) lines.push([d.date, tbl, r.level === "total" ? "" : r.group, r.name, r.level,
+        r.today_pcs, r.today_val, r.mtd_pcs, r.mtd_val, r.outlets]);
+    }
+  }
+  const csv = lines.map((l) => l.map((v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(",")).join("\r\n");
+  download(new Blob(["﻿" + csv], { type: "text/csv" }), `Brand record ${new Date().toISOString().slice(0, 10)}.csv`);
 }
 
 function renderDays(res) {
@@ -635,6 +692,8 @@ function wire() {
   };
   $("monthSel").onchange = renderMonth;
   $("exportBtn").onclick = exportRecord;
+  $("exportBrands").onclick = exportBrandsCsv;
+  $("brandDist").onchange = () => S.res && renderBrands(S.res);
   $("backupBtn").onclick = () => download(new Blob([JSON.stringify({ settings: allSettings(), record: record(), made: new Date().toISOString() }, null, 1)],
     { type: "application/json" }), `Sales summary backup ${new Date().toISOString().slice(0, 10)}.json`);
   $("restoreFile").onchange = async (e) => {

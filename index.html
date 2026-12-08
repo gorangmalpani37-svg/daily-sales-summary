@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -79,6 +79,16 @@
       </div>
 
       <div class="card">
+        <div class="card-head">
+          <h2>Brand and sub-brand <span class="muted small">(click a brand to fold it)</span></h2>
+          <select id="brandDist" aria-label="Distributor"></select>
+        </div>
+        <div class="scroll"><table id="brandTable" class="tbl brands"></table></div>
+        <h2 style="margin-top:18px">By product type <span class="muted small">(Hair Care split into shampoo, conditioner and more)</span></h2>
+        <div class="scroll"><table id="typeTable" class="tbl brands"></table></div>
+      </div>
+
+      <div class="card">
         <h2>Day by day <span class="muted small">(sale billed)</span></h2>
         <div id="dayBars"></div>
       </div>
@@ -91,6 +101,7 @@
       <div>Month <select id="monthSel"></select></div>
       <div class="buttons">
         <button id="exportBtn">Download record (Excel)</button>
+        <button id="exportBrands">Download brand record</button>
         <button id="backupBtn">Backup</button>
         <label class="button">Restore<input type="file" id="restoreFile" accept=".json" hidden></label>
       </div>
@@ -214,6 +225,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

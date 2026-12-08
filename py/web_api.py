@@ -10,6 +10,7 @@ import zipfile
 from collections import defaultdict
 
 import sales_core as B
+import brands as BR
 import summary_tab as ST
 import xlsx_tab as X
 
@@ -186,6 +187,8 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         "items": _items(tabs, rd),
         "targets_table": target_rows(salesmen, total, psr_targets, codes, B.TOTAL_LABEL),
         "pace": rd.day / calendar.monthrange(rd.year, rd.month)[1],
+        "brands": BR.brand_table(tabs, rd),
+        "types": BR.type_table(tabs, rd),
     }
     if out:
         with zipfile.ZipFile(src) as z:
@@ -195,7 +198,8 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         while f'name="{name}"' in wb:  # file already has a Summary tab (an earlier output)
             n += 1
             name = f"{ST.TAB} {n}"
-        sheet = ST.layout(tabs, rd, st, targets_table=result["targets_table"])
+        sheet = ST.layout(tabs, rd, st, targets_table=result["targets_table"],
+                          brands=result["brands"], types=result["types"])
         changed = X.inject(src, out, name, sheet.xml(tab_color=ST.NAVY), st.patched(), position=0)
         X.verify(src, out, changed)
         result["tab_name"] = name
