@@ -181,7 +181,7 @@ def layout(tabs, rd, st, targets_table=None):
             S.widths.setdefault(c, 11)
         r += 2
         S.heights[r] = 22
-        S.merge(r, 1, r, last, f"SALESMAN TARGETS (month to date; secondary in ₹ lakh; ach% green = on pace for day {rd.day} of the month)", sect)
+        S.merge(r, 1, r, last, f"SALESMAN TARGETS (month to date; ach% green = on pace for day {rd.day} of the month)", sect)
         r += 1
         S.heights[r] = 30
         for i, h in enumerate(["Distributor", "Salesman"] + [h for b in blocks for h in b[1:]], 1):
@@ -203,7 +203,7 @@ def layout(tabs, rd, st, targets_table=None):
             c = 3
             for b in blocks:
                 v = row[b[0]]
-                num = "0.00" if b[0] == "sec" else "#,##0"
+                num = INR if b[0] == "sec" else "#,##0"
                 S.set(r, c, v["tgt"], body(**kw, fmt=num, h="right"))
                 S.set(r, c + 1, v["ach"], body(**kw, fmt=num, h="right"))
                 if v["pct"] is None:

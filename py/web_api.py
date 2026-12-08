@@ -93,8 +93,9 @@ def _target(v):
     return f if f > 0 else None
 
 
-def _block(tgt, ach, lakh=False):
-    a = ach / 1e5 if lakh else ach  # secondary is shown in lakh, like the team message
+def _block(tgt, a):
+    """target / ach / ach% / balance. Secondary is in full rupees here (Gorang 9 Dec: 'ACH in full value
+    like the target column'); only the team message uses lakh."""
     if tgt is None:
         return {"tgt": None, "ach": round(a, 2), "pct": None, "bal": None}
     return {"tgt": tgt, "ach": round(a, 2), "pct": a / tgt, "bal": round(max(0.0, tgt - a), 2)}
@@ -120,7 +121,7 @@ def target_rows(salesmen, total, targets, codes, total_label):
         row = {"dist": dist, "name": name, "total": False}
         for b, sk, _ in TARGET_BLOCKS:
             tgt = _target(t.get(b))
-            row[b] = _block(tgt, ach[sk], lakh=(b == "sec"))
+            row[b] = _block(tgt, ach[sk])
             if tgt is not None:
                 sums[b] = (sums[b] or 0) + tgt
         rows.append(row)
@@ -137,7 +138,7 @@ def target_rows(salesmen, total, targets, codes, total_label):
             add(d, name, zero, t)
     tot = {"dist": f"All {len(codes)} ({total_label})", "name": "", "total": True}
     for b, _, tk in TARGET_BLOCKS:
-        tot[b] = _block(sums[b], total[tk], lakh=(b == "sec"))
+        tot[b] = _block(sums[b], total[tk])
     return rows + [tot]
 
 

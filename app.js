@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "7";
+const VER = "8";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -277,7 +277,7 @@ function renderTargets(res, st) {
     h += `<tr class="${row.total ? "totrow" : ""}"><td class="dist">${row.total ? esc(row.dist) : first ? esc(nameOf[row.dist] || row.dist) : ""}</td>` +
       `<td class="left">${esc(row.name)}</td>`;
     for (const [b] of BLOCKS) {
-      const v = row[b], f = (x) => (x == null ? "" : b === "sec" ? Number(x).toFixed(2) : int(x));
+      const v = row[b], f = (x) => (x == null ? "" : b === "sec" ? inr(x) : int(x));
       const pct = v.pct == null ? "" : `${Math.round(v.pct * 100)}%`;
       const cls = v.pct == null ? "" : v.pct >= res.pace ? "good" : "behind";
       h += `<td class="blk">${f(v.tgt)}</td><td>${f(v.ach)}</td><td class="${cls}">${pct}</td><td>${f(v.bal)}</td>`;
@@ -460,7 +460,7 @@ function wireDbbCards() {
   });
 }
 
-const PSR_COLS = [["sec", "Secondary (₹ L)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"]];
+const PSR_COLS = [["sec", "Secondary (₹)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"]];
 let psrEdit = {}; // working copy of the month's salesman targets while on Settings (kept while switching salesman)
 
 function distName(code) {
@@ -524,7 +524,7 @@ function renderPsr() {
   for (const r of rows) {
     const t = psrEdit[r.key] || {};
     h += `<tr><td class="dist">${seen.has(r.dist) ? "" : esc(distName(r.dist))}</td><td class="left">${esc(r.name)}</td>` +
-      cols.map(([c]) => `<td><input type="number" min="0" step="${c === "sec" ? "0.01" : "1"}" class="psrIn" data-key="${esc(r.key)}" data-b="${c}" value="${esc(t[c] ?? "")}"></td>`).join("") + `</tr>`;
+      cols.map(([c]) => `<td><input type="number" min="0" step="1" class="psrIn" data-key="${esc(r.key)}" data-b="${c}" value="${esc(t[c] ?? "")}"></td>`).join("") + `</tr>`;
     seen.add(r.dist);
   }
   if (!who.value) h += `<tr class="sum"><td>Sum of salesmen</td><td></td>${cols.map(([c]) => `<td id="psrSum_${c}"></td>`).join("")}</tr>`;
@@ -543,10 +543,11 @@ function psrSums() {
   const parts = [];
   for (const [c, label] of PSR_COLS) {
     const sum = Object.values(psrEdit).reduce((acc, x) => acc + (num(x[c]) || 0), 0);
-    const txt = c === "sec" ? sum.toFixed(2) : int(sum);
+    const txt = c === "sec" ? inr(sum) : int(sum);
     const cell = $(`psrSum_${c}`);
     if (cell) cell.textContent = txt;
-    parts.push(`${label}: ${txt} of ${area[c] || "-"}`);
+    const areaTxt = !num(area[c]) ? "-" : c === "sec" ? inr(num(area[c]) * 1e5) : int(area[c]);  // area secondary is typed in lakh
+    parts.push(`${label}: ${txt} of ${areaTxt}`);
   }
   $("psrSum").textContent = "Salesmen add up to: " + parts.join(" · ") + " (area targets above, not linked).";
 }
