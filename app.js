@@ -3,7 +3,7 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "2";
+const VER = "3";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py"];
 const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
@@ -21,7 +21,7 @@ const METRIC_TEXT = {
 const TARGET_KEY = { MTD: "sec", ECO: "eco", TLSD: "tlsd", DBB1: "dbb1", DBB2: "dbb2" };
 
 const $ = (id) => document.getElementById(id);
-const S = { py: null, ready: null, bytes: null, fileName: "", outBytes: null, res: null, pending: null };
+const S = { py: null, ready: null, bytes: null, fileName: "", outBytes: null, res: null, pending: null, catalog: [] };
 
 // ---------------------------------------------------------------- storage
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -319,7 +319,8 @@ function renderSettings() {
   $("t_dbb1").value = s.targets.dbb1 ?? ""; $("t_dbb2").value = s.targets.dbb2 ?? "";
   $("settingsSaved").textContent = s._new ? `Not saved yet for ${monthName(cur)}: products carried over from the month before, targets empty.` : "";
   document.querySelectorAll(".card.dbb").forEach((card) => renderDbb(card));
-  const g = general(), dists = (load(KEY.items, {}).dists) || [];
+  const g = general();
+  const dists = (load(KEY.items, {}).dists) || Object.entries(g.codes).map(([partner, code]) => ({ partner, code }));
   $("s_total").value = g.total_label;
   $("distList").innerHTML = dists.length
     ? dists.map((d) => `<label class="field">${esc(titleCase(d.partner))}<input type="text" class="distCode" data-partner="${esc(d.partner)}" value="${esc(g.codes[d.partner.toUpperCase()] || d.code)}"></label>`).join("")
@@ -330,7 +331,10 @@ const titleCase = (s) => String(s || "").toLowerCase().replace(/\b\w/g, (c) => c
 // DBB product pickers: filters (brand / sub-brand / category / search / ticked only) + tick all shown
 function dbbState(card) {
   const key = card.dataset.key, spec = editing.s.dbb[key];
-  const items = (load(KEY.items, {}).items) || [];
+  // built-in product list + whatever the last processed file had (the file wins: it has pieces)
+  const byLot = new Map(S.catalog.map((it) => [it.lot, { ...it }]));
+  for (const it of (load(KEY.items, {}).items) || []) byLot.set(it.lot, { ...(byLot.get(it.lot) || {}), ...it });
+  const items = [...byLot.values()];
   const chosen = new Set(spec.items || []);
   const isOn = (it) => (spec.items ? chosen.has(it.lot) : !!it["auto_" + spec.auto]);
   return { key, spec, items, isOn };
@@ -391,7 +395,7 @@ function renderDbbList(card) {
   count.textContent = `${items.filter(isOn).length} ticked · showing ${shown.length} of ${items.length}`;
   list.innerHTML = shown.length ? shown.map((it) => `<label class="${isOn(it) ? "on" : ""}"><input type="checkbox" data-lot="${esc(it.lot)}" ${isOn(it) ? "checked" : ""}>` +
     `<span>${esc(it.lot)}${it.item && it.item !== it.lot ? ` <span class="muted">(${esc(it.item)})</span>` : ""}` +
-    `<span class="muted"> · ${esc(it.brand)}${it.sub ? " / " + esc(it.sub) : ""}</span></span><span class="pcs">${int(it.pcs)} pcs</span></label>`).join("")
+    `<span class="muted"> · ${esc(it.brand)}${it.sub ? " / " + esc(it.sub) : ""}</span></span><span class="pcs">${it.pcs != null ? int(it.pcs) + " pcs" : ""}</span></label>`).join("")
     : `<div class="empty">No product matches these filters.</div>`;
   list.querySelectorAll("input").forEach((box) => box.onchange = () => {
     const current = new Set(items.filter(isOn).map((it) => it.lot));
@@ -520,5 +524,9 @@ function renderSettingsKeep(m) { editing = { month: m }; renderSettings(); }
 
 applySetupLink();
 wire();
+fetch(`products.json?v=${VER}`).then((r) => r.json()).then((j) => {
+  S.catalog = j.items || [];
+  if (editing && !$("view-settings").classList.contains("hidden")) document.querySelectorAll(".card.dbb").forEach(renderDbb);
+}).catch(() => {});
 $("hqLabel").textContent = settingsFor(new Date().toISOString().slice(0, 7)).hq;
 S.ready = initPy().catch((e) => { setStatus("Could not start. Check the internet and reload.", "err"); throw e; });

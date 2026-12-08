@@ -53,6 +53,25 @@ def _items(tabs, rd):
             for lot, q in sorted(pcs.items(), key=lambda kv: kv[0].lower())]
 
 
+def catalog(src):
+    """Product list shipped with the web page (products.json), so the DBB pickers are full before
+    any file is processed in a browser. Product names / brand / category only: no sales, no names."""
+    tabs = B.read_tabs(src)
+    info, auto = {}, {name: set() for name in B.AUTO_RULES}
+    for t in tabs:
+        for r in t["rows"]:
+            lot = B.norm(r.get("Item Lot"))
+            if not lot:
+                continue
+            info.setdefault(lot, {"item": B.norm(r.get("Item")), "brand": B.norm(r.get("Brand")),
+                                  "sub": B.norm(r.get("Sub-Brand")), "cat": B.norm(r.get("Category"))})
+            for name, rule in B.AUTO_RULES.items():
+                if rule(r):
+                    auto[name].add(lot)
+    return [{"lot": lot, **info[lot], **{"auto_" + n: lot in auto[n] for n in auto}}
+            for lot in sorted(info, key=str.lower)]
+
+
 def file_dates(src):
     """Bill dates in the file (to pick the report date and its month before processing)."""
     tabs = B.read_tabs(src)
