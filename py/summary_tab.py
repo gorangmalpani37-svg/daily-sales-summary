@@ -330,6 +330,8 @@ def band_text(key, dbb_labels, extras):
     if key in ("DBB1", "DBB2"):
         pay = str(extras.get("pay1" if key == "DBB1" else "pay2") or "").strip()
         return f"{key[:3]} {key[3]} - {dbb_labels.get(key, key)} (min 2 pcs)" + (f" ({pay})" if pay else "")
+    if key == "BILL CUT":
+        return f"BILL CUT ({B.BILL_MIN}+ bills a day)"
     return key or ""
 
 
@@ -366,7 +368,8 @@ def psr_layout(blocks, rd, st, dbb_labels, extras, pace):
     S.merge(r, 1, r, last,
             f"% ACH: ↑ green = on pace for day {rd.day} of the month ({pace:.0%} or more), → amber = at least half "
             f"that pace, ↓ red = below. BAL / BTD = what is left (0 once the target is hit). TOTAL = the distributor's "
-            "own month to date. BILL CUT ACH is typed by hand in the tool.", note)
+            f"own month to date. BILL CUT ACH = days this month with {B.BILL_MIN}+ bills (one bill = one outlet billed "
+            "by that PSR that day).", note)
     r = 3
     for b in blocks:
         r += 1

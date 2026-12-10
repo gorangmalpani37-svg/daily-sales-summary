@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
 <header class="top">
@@ -73,7 +73,7 @@
       </div>
 
       <div class="card">
-        <h2>PSR targets <span class="muted small">(month to date · % ACH ↑ green = on pace, → amber = at least half the pace, ↓ red = below · type BILL CUT ACH in the boxes · also the first tab of the Excel)</span></h2>
+        <h2>PSR targets <span class="muted small">(month to date · % ACH ↑ green = on pace, → amber = at least half the pace, ↓ red = below · BILL CUT = days with 9+ bills · also the first tab of the Excel)</span></h2>
         <div id="targetsNoneNote" class="muted small hidden" style="margin-bottom:8px">No salesman targets set for this month yet. Add them in <a href="#" id="goPsr">Settings</a>.</div>
         <div class="scroll"><div id="psrLayout"></div></div>
       </div>
@@ -153,6 +153,7 @@
         <label class="inline small">Total earning <input id="l_earn" type="text" placeholder="e.g. 10000"></label>
         <label class="inline small">DBB 1 payout <input id="l_pay1" type="text" placeholder="e.g. 1500"></label>
         <label class="inline small">DBB 2 payout <input id="l_pay2" type="text" placeholder="e.g. 1500"></label>
+        <label class="inline small">Bills a day for a bill cut day <input id="l_billmin" type="number" min="1" step="1" placeholder="9"></label>
       </div>
       <div class="filters psrPick">
         <span class="muted small">Add a salesman:</span>
@@ -223,6 +224,7 @@
         <li><b>Today's Secondary / MTD Secondary:</b> sale value (CLP) billed today / this month, GT Retail + GT Wholesale. GT Selective is left out.</li>
         <li><b>ECO:</b> shops billed this month. <b>TLSD:</b> lines billed this month.</li>
         <li><b>DBB:</b> each day a shop was billed 2 or more pieces of the DBB products counts once (GT Retail only). 1 piece one day and 1 piece another day does not count.</li>
+        <li><b>Bill cut:</b> the days this month on which a salesman made 9 or more bills (the number is in Settings). One bill = one shop billed by him that day.</li>
         <li>Rupees in the message are in lakh, cut (not rounded) the way the team message has them: 1,44,552 is 1.44.</li>
       </ul>
     </div>
@@ -232,6 +234,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

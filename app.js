@@ -3,9 +3,9 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "11";
+const VER = "12";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py", "brands.py"];
-const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general", bill: "dss.billcut" };
+const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
 const DEFAULT_DBB = {
   DBB1: { label: "Elseve 80ml shampoo", auto: "elseve80" },
   DBB2: { label: "Garnier UV 23g", auto: "uv23" },
@@ -56,21 +56,6 @@ function storeSettings(month, s) {
   const { _new, ...clean } = s;
   all[month] = clean;
   save(KEY.settings, all);
-}
-
-// Bill cut ach is not in the data file: typed on the Today page, kept per report date. It is a month-to-date
-// count, so a new date starts from the latest earlier date of the same month.
-function billFor(date) {
-  const all = load(KEY.bill, {});
-  if (all[date]) return all[date];
-  const prev = Object.keys(all).filter((d) => d < date && d.slice(0, 7) === date.slice(0, 7)).sort().pop();
-  return prev ? { ...all[prev] } : {};
-}
-function setBill(date, key, value) {
-  const all = load(KEY.bill, {}), cur = billFor(date);
-  if (value === "" || value == null) delete cur[key]; else cur[key] = value;
-  all[date] = cur;
-  save(KEY.bill, all);
 }
 
 // ---------------------------------------------------------------- formatting
@@ -162,9 +147,8 @@ function run(reportDate) {
   if (st._new && !allSettings()[month]) storeSettings(month, st); // keep the carried-over products for the month
   const g = general();
   const res = pyCall(
-    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total'], a['psr'], a['bill'], a['extras']))",
-    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label, psr: st.psr_targets,
-      bill: billFor(reportDate), extras: st.layout });
+    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total'], a['psr'], a['extras']))",
+    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label, psr: st.psr_targets, extras: st.layout });
   S.res = res;
   S.outBytes = S.py.FS.readFile("/home/pyodide/out.xlsx");
   save(KEY.items, { month: res.month, file: S.fileName, items: res.items,
@@ -294,32 +278,19 @@ function bandText(k, res, st) {
     const pay = String((st.layout || {})[k === "DBB1" ? "pay1" : "pay2"] ?? "").trim();
     return `DBB ${k[3]} - ${res.dbb_labels[k]} (min 2 pcs)` + (pay ? ` (${pay})` : "");
   }
+  if (k === "BILL CUT") return `BILL CUT (${res.bill_min}+ bills a day)`;
   return k || "";
-}
-const blk = (tgt, a) => (tgt == null ? { tgt: null, ach: a, pct: null, bal: null }
-  : { tgt, ach: a, pct: (a || 0) / tgt, bal: Math.max(0, tgt - (a || 0)) });
-// Bill cut ach comes from what is typed now (so the page updates before the Excel is rebuilt)
-function withBill(b, bills) {
-  const typed = (r) => { const v = num(bills[`${r.dist}|${r.name.trim()}`]); return v == null || isNaN(v) ? null : v; };
-  const rows = b.rows.map((r) => ({ ...r, bill: blk(r.bill.tgt, typed(r)) }));
-  let total = b.total;
-  if (total) {
-    const tg = rows.map((r) => r.bill.tgt).filter((x) => x != null), ty = rows.map((r) => r.bill.ach).filter((x) => x != null);
-    total = { ...total, bill: blk(tg.length ? tg.reduce((x, y) => x + y, 0) : null, ty.length ? ty.reduce((x, y) => x + y, 0) : null) };
-  }
-  return { ...b, rows, total };
 }
 function renderTargets(res, st) {
   const any = Object.values(st.psr_targets || {}).some((t) => Object.values(t || {}).some((v) => num(v)));
   $("targetsNoneNote").classList.toggle("hidden", any);
   $("goPsr").onclick = (e) => { e.preventDefault(); show("settings"); };
-  const bills = billFor(res.report_date), lay = st.layout || {};
+  const lay = st.layout || {};
   const earn = String(lay.earning ?? "").trim();
   const earnTxt = earn ? (isNaN(Number(earn)) ? earn : Number(earn).toLocaleString("en-IN")) : "";
   const f = (k, x) => (x == null ? "" : k === "sec" ? Math.round(x).toLocaleString("en-IN") : int(Math.round(x * 100) / 100));
   let h = "";
-  for (const b0 of res.psr_layout || []) {
-    const b = withBill(b0, bills);
+  for (const b of res.psr_layout || []) {
     h += `<div class="psrBlock"><div class="psrTitle"><span class="nm">${esc(b.title)} -</span>` +
       `<span class="earn">${earnTxt ? "Total Earning - " + esc(earnTxt) : ""}</span></div>`;
     for (const half of LAY) {
@@ -330,10 +301,7 @@ function renderTargets(res, st) {
         h += `<tr class="${row.total ? "tot" : ""}"><td class="${row.total ? "" : "nm"}">${esc(row.name)}</td>`;
         for (const [k] of half) {
           const v = row[k], stt = pctStatus(v.pct, res.pace);
-          const ach = k === "bill" && !row.total
-            ? `<input type="number" min="0" step="1" class="billIn" data-key="${esc(row.dist + "|" + row.name.trim())}" value="${esc(bills[row.dist + "|" + row.name.trim()] ?? "")}" title="Typed by hand: bill cut so far this month">`
-            : f(k, v.ach);
-          h += `<td>${f(k, v.tgt)}</td><td>${ach}</td>` +
+          h += `<td>${f(k, v.tgt)}</td><td>${f(k, v.ach)}</td>` +
             `<td class="pct ${stt || ""}">${stt ? `${ARROW[stt]} ${Math.round(v.pct * 100)}%` : ""}</td><td>${f(k, v.bal)}</td>`;
         }
         h += `</tr>`;
@@ -343,15 +311,6 @@ function renderTargets(res, st) {
     h += `</div>`;
   }
   $("psrLayout").innerHTML = h;
-  document.querySelectorAll(".billIn").forEach((i) => (i.onchange = () => {
-    setBill(res.report_date, i.dataset.key, i.value.trim());
-    // re-run so the totals, the saved day and the Excel all carry the new figure; keep the cursor where it went
-    setTimeout(() => {
-      const next = document.activeElement && document.activeElement.classList.contains("billIn") ? document.activeElement.dataset.key : null;
-      try { run(res.report_date); } catch (e) { showError(e.message); }
-      if (next) { const el = [...document.querySelectorAll(".billIn")].find((x) => x.dataset.key === next); if (el) el.focus(); }
-    }, 0);
-  }));
 }
 
 // ---------------------------------------------------------------- brands
@@ -489,6 +448,7 @@ function renderSettings() {
   $("t_sec").value = s.targets.sec ?? ""; $("t_tlsd").value = s.targets.tlsd ?? ""; $("t_eco").value = s.targets.eco ?? "";
   $("t_dbb1").value = s.targets.dbb1 ?? ""; $("t_dbb2").value = s.targets.dbb2 ?? "";
   $("l_earn").value = s.layout.earning ?? ""; $("l_pay1").value = s.layout.pay1 ?? ""; $("l_pay2").value = s.layout.pay2 ?? "";
+  $("l_billmin").value = s.layout.bill_min ?? "";
   $("settingsSaved").textContent = s._new ? `Not saved yet for ${monthName(cur)}: products carried over from the month before, targets empty.` : "";
   document.querySelectorAll(".card.dbb").forEach((card) => renderDbb(card));
   psrEdit = JSON.parse(JSON.stringify(s.psr_targets || {}));
@@ -695,7 +655,8 @@ function saveSettingsForm() {
   s.hq = $("s_hq").value.trim();
   s.targets = { sec: $("t_sec").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value };
   s.psr_targets = JSON.parse(JSON.stringify(psrEdit));
-  s.layout = { earning: $("l_earn").value.trim(), pay1: $("l_pay1").value.trim(), pay2: $("l_pay2").value.trim() };
+  s.layout = { earning: $("l_earn").value.trim(), pay1: $("l_pay1").value.trim(), pay2: $("l_pay2").value.trim(),
+    bill_min: $("l_billmin").value.trim() };
   document.querySelectorAll(".card.dbb").forEach((card) => {
     const k = card.dataset.key;
     s.dbb[k].label = card.querySelector(".dbbLabel").value.trim() || s.dbb[k].label;

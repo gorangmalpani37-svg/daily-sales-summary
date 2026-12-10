@@ -59,6 +59,21 @@ NEEDED = ["Date", "Purchase Point", "Purchase Point Code", "PSR Name", "Channel"
 DBB_CHANNELS = {"General Trade-Retail"}
 DBB_MIN_PCS = 2
 
+# Bill cut (his voice note, 10 Dec 2026): "per day 9 bill banane hote hain" - a day counts when the PSR made
+# 9 or more bills that day; the monthly target is a number of such days (15). The file has no bill number, so
+# one bill = one outlet (Purchase Point) billed by that PSR that day. Same channels as TLSD / ECO.
+BILL_MIN = 9
+
+
+def bill_days(rows, n=None):
+    """Days on which these rows billed n+ different outlets (n = BILL_MIN)."""
+    n = BILL_MIN if n is None else n
+    days = defaultdict(set)
+    for r in rows:
+        if r["_date"]:
+            days[r["_date"]].add(norm(r.get("Purchase Point")))
+    return sum(1 for outlets in days.values() if len(outlets) >= n)
+
 
 def _pack_ml(text):
     m = re.search(r"(\d+(?:\.\d+)?)\s*ml", text, re.I)
@@ -203,7 +218,7 @@ def summarise(tab, report_date):
     psr_extra = {}
     for name, rs in psr.items():
         t_rs = [r for r in rs if r["_date"] == report_date]
-        psr_extra[name] = {"TODSEC": clp(t_rs) if t_rs else None,
+        psr_extra[name] = {"TODSEC": clp(t_rs) if t_rs else None, "BILL": bill_days(rs),
                            **{k: sum(1 for d in detail if d[0] == k and d[1] == name) for k in DBB}}
     tab["psr_extra"], tab["dbb_detail"] = psr_extra, detail
     return out, by_psr

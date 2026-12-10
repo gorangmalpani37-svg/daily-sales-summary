@@ -140,4 +140,3 @@ table.lay td.pct { font-weight: 700; }
 table.lay td.up { background: #c6efce; color: #006100; }
 table.lay td.mid { background: #ffeb9c; color: #9c5700; }
 table.lay td.down { background: #ffc7ce; color: #9c0006; }
-table.lay input.billIn { width: 64px; height: 22px; text-align: center; padding: 0 4px; margin: -3px 0; border: 1px solid #9fb3d1; border-radius: 4px; font-size: 13px; }
