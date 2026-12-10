@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Daily Sales Summary</title>
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
 <header class="top">
@@ -73,9 +73,9 @@
       </div>
 
       <div class="card">
-        <h2>Salesman targets <span class="muted small">(month to date · ach% green = on pace)</span></h2>
+        <h2>PSR targets <span class="muted small">(month to date · % ACH ↑ green = on pace, → amber = at least half the pace, ↓ red = below · type BILL CUT ACH in the boxes · also the first tab of the Excel)</span></h2>
         <div id="targetsNoneNote" class="muted small hidden" style="margin-bottom:8px">No salesman targets set for this month yet. Add them in <a href="#" id="goPsr">Settings</a>.</div>
-        <div class="scroll"><table id="targetsTable" class="tbl targets"></table></div>
+        <div class="scroll"><div id="psrLayout"></div></div>
       </div>
 
       <div class="card">
@@ -145,8 +145,14 @@
         <label class="inline">Salesman <select id="psrWho"><option value="">All salesmen</option></select></label>
         <label class="inline">Target <select id="psrWhat">
           <option value="">All targets</option><option value="sec">Secondary (₹)</option><option value="dbb1">DBB 1</option>
-          <option value="dbb2">DBB 2</option><option value="tlsd">TLSD</option><option value="eco">ECO</option></select></label>
+          <option value="dbb2">DBB 2</option><option value="tlsd">TLSD</option><option value="eco">ECO</option><option value="bill">Bill cut</option></select></label>
         <span class="muted small">Pick a salesman and a target to change just that one, or leave both on "All".</span>
+      </div>
+      <div class="filters psrPick">
+        <span class="muted small">Shown on the PSR targets table:</span>
+        <label class="inline small">Total earning <input id="l_earn" type="text" placeholder="e.g. 10000"></label>
+        <label class="inline small">DBB 1 payout <input id="l_pay1" type="text" placeholder="e.g. 1500"></label>
+        <label class="inline small">DBB 2 payout <input id="l_pay2" type="text" placeholder="e.g. 1500"></label>
       </div>
       <div class="filters psrPick">
         <span class="muted small">Add a salesman:</span>
@@ -226,6 +232,6 @@
 <footer class="muted small">Your file is read inside this browser and is never uploaded. The record is kept in this browser; use Backup now and then.</footer>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

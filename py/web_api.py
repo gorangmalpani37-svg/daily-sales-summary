@@ -6,6 +6,7 @@ a plain dict (sent to the page as JSON). Runs the same in normal Python, so it i
 """
 import calendar
 import datetime as dt
+import os
 import zipfile
 from collections import defaultdict
 
@@ -83,6 +84,7 @@ def file_dates(src):
 # salesman target table: (block key in the targets, key in a salesman row, key in the area total)
 TARGET_BLOCKS = [("sec", "mtd", "MTD"), ("dbb1", "dbb1", "DBB1"), ("dbb2", "dbb2", "DBB2"),
                  ("tlsd", "tlsd", "TLSD"), ("eco", "eco", "ECO")]
+ALL_BLOCKS = [b for b, _, _ in TARGET_BLOCKS] + ["bill"]  # bill = Bill cut (ach typed by hand)
 
 
 def _target(v):
@@ -96,17 +98,35 @@ def _target(v):
 
 def _block(tgt, a):
     """target / ach / ach% / balance. Secondary is in full rupees here (Gorang 9 Dec: 'ACH in full value
-    like the target column'); only the team message uses lakh."""
+    like the target column'); only the team message uses lakh. ach None = not typed yet (Bill cut):
+    shown blank, counted as 0."""
+    ach = None if a is None else round(a, 2)
     if tgt is None:
-        return {"tgt": None, "ach": round(a, 2), "pct": None, "bal": None}
-    return {"tgt": tgt, "ach": round(a, 2), "pct": a / tgt, "bal": round(max(0.0, tgt - a), 2)}
+        return {"tgt": None, "ach": ach, "pct": None, "bal": None}
+    a = a or 0
+    return {"tgt": tgt, "ach": ach, "pct": a / tgt, "bal": round(max(0.0, tgt - a), 2)}
 
 
-def target_rows(salesmen, total, targets, codes, total_label):
+def _typed(v):
+    """A typed count (Bill cut ach); empty / not a number = not typed."""
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def target_rows(salesmen, total, targets, codes, total_label, bill_ach=None):
     """The salesman target table: per block target / ach / ach% / balance, then an all-distributors row
     whose target is the sum of the shown salesmen's targets and whose ach is the area total.
     A salesman with a target but no billing in the file yet (e.g. a new PSR such as DEALER) is shown
-    under his distributor with ach 0. Names match ignoring capitals and spaces at the ends."""
+    under his distributor with ach 0. Names match ignoring capitals and spaces at the ends.
+    Bill cut is not in the data file: its target is set like the others, its ach is typed by hand on the
+    page (bill_ach, keyed like the targets)."""
+    bmap = {}
+    for k, v in (bill_ach or {}).items():
+        dist, _, name = k.partition("|")
+        if _typed(v) is not None:
+            bmap[f"{dist.strip()}|{name.strip()}".upper()] = _typed(v)
     tmap = {}
     for k, v in (targets or {}).items():
         dist, _, name = k.partition("|")
@@ -116,15 +136,23 @@ def target_rows(salesmen, total, targets, codes, total_label):
     for s in salesmen:
         if s["dist"] not in order:
             order.append(s["dist"])
-    rows, sums, used = [], {b: None for b, _, _ in TARGET_BLOCKS}, set()
+    rows, sums, used = [], {b: None for b in ALL_BLOCKS}, set()
+    bill_sum = None
 
     def add(dist, name, ach, t):
+        nonlocal bill_sum
         row = {"dist": dist, "name": name, "total": False}
         for b, sk, _ in TARGET_BLOCKS:
             tgt = _target(t.get(b))
             row[b] = _block(tgt, ach[sk])
             if tgt is not None:
                 sums[b] = (sums[b] or 0) + tgt
+        tgt, typed = _target(t.get("bill")), bmap.get(f"{dist}|{name.strip()}".upper())
+        row["bill"] = _block(tgt, typed)
+        if tgt is not None:
+            sums["bill"] = (sums["bill"] or 0) + tgt
+        if typed is not None:
+            bill_sum = (bill_sum or 0) + typed
         rows.append(row)
 
     for dist in order:
@@ -140,10 +168,38 @@ def target_rows(salesmen, total, targets, codes, total_label):
     tot = {"dist": f"All {len(codes)} ({total_label})", "name": "", "total": True}
     for b, _, tk in TARGET_BLOCKS:
         tot[b] = _block(sums[b], total[tk])
+    tot["bill"] = _block(sums["bill"], bill_sum)
     return rows + [tot]
 
 
-def process(src, out=None, report_date=None, spec=None, codes=None, total_label=None, psr_targets=None):
+def dist_blocks(rows, dists):
+    """His per-distributor layout (WhatsApp image, 10 Dec): one block per distributor, salesmen A-Z as in the
+    file, and a TOTAL row when the distributor has 2+ rows. TOTAL: target = sum of the salesmen's targets,
+    ach = the distributor's own month-to-date figure (Bill cut: sum of what was typed)."""
+    out = []
+    for d in dists:
+        rs = sorted((r for r in rows if not r["total"] and r["dist"] == d["code"]), key=lambda r: r["name"].lower())
+        if not rs:
+            continue
+        tot = None
+        if len(rs) > 1:
+            tot = {"dist": d["code"], "name": "TOTAL", "total": True}
+            for b, _, tk in TARGET_BLOCKS + [("bill", None, None)]:
+                tgts = [r[b]["tgt"] for r in rs if r[b]["tgt"] is not None]
+                if b == "bill":
+                    typed = [r[b]["ach"] for r in rs if r[b]["ach"] is not None]
+                    ach = sum(typed) if typed else None
+                else:
+                    ach = d[tk] or 0
+                tot[b] = _block(sum(tgts) if tgts else None, ach)
+        out.append({"code": d["code"], "title": d["partner"], "rows": rs, "total": tot})
+    return out
+
+
+def process(src, out=None, report_date=None, spec=None, codes=None, total_label=None, psr_targets=None,
+            bill_ach=None, extras=None):
+    """extras: {"earning", "pay1", "pay2"} = 'Total Earning' and the DBB payouts shown in the PSR Targets
+    headers (typed in Settings). bill_ach: {"DIST|name": typed Bill cut ach}."""
     B.make_dbb(spec or DEFAULT_SPEC)
     if codes is not None or total_label:
         B.set_codes(codes, total_label)
@@ -185,22 +241,35 @@ def process(src, out=None, report_date=None, spec=None, codes=None, total_label=
         "total_label": B.TOTAL_LABEL,
         "dbb_detail": sum(len(t["dbb_detail"]) for t in tabs),
         "items": _items(tabs, rd),
-        "targets_table": target_rows(salesmen, total, psr_targets, codes, B.TOTAL_LABEL),
+        "targets_table": target_rows(salesmen, total, psr_targets, codes, B.TOTAL_LABEL, bill_ach),
         "pace": rd.day / calendar.monthrange(rd.year, rd.month)[1],
         "brands": BR.brand_table(tabs, rd),
         "types": BR.type_table(tabs, rd),
     }
+    result["psr_layout"] = dist_blocks(result["targets_table"], dists)
+    result["extras"] = extras or {}
     if out:
         with zipfile.ZipFile(src) as z:
             st = X.Styles(z.read("xl/styles.xml").decode("utf-8"))
             wb = z.read("xl/workbook.xml").decode("utf-8")
-        name, n = ST.TAB, 1
-        while f'name="{name}"' in wb:  # file already has a Summary tab (an earlier output)
-            n += 1
-            name = f"{ST.TAB} {n}"
-        sheet = ST.layout(tabs, rd, st, targets_table=result["targets_table"],
-                          brands=result["brands"], types=result["types"])
-        changed = X.inject(src, out, name, sheet.xml(tab_color=ST.NAVY), st.patched(), position=0)
+
+        def free(base):  # file already has the tab (an earlier output)
+            name, n = base, 1
+            while f'name="{name}"' in wb:
+                n += 1
+                name = f"{base} {n}"
+            return name
+        name, pname = free(ST.TAB), free(ST.PSR_TAB)
+        sheet = ST.layout(tabs, rd, st, brands=result["brands"], types=result["types"])
+        psheet = ST.psr_layout(result["psr_layout"], rd, st, result["dbb_labels"], extras or {}, result["pace"])
+        styles = st.patched()
+        step = out + ".step1"
+        changed = set(X.inject(src, step, name, sheet.xml(tab_color=ST.NAVY), styles, position=0))
+        try:
+            # PSR Targets goes first: it is the table he sends the team
+            changed |= set(X.inject(step, out, pname, psheet.xml(tab_color="FFC000"), styles, position=0))
+        finally:
+            os.remove(step)
         X.verify(src, out, changed)
-        result["tab_name"] = name
+        result["tab_name"], result["psr_tab_name"] = name, pname
     return result

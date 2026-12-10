@@ -123,3 +123,21 @@ label.field input { width: 60%; }
 .tbl.brands .arrow::before { content: "▾"; display: inline-block; width: 14px; color: var(--navy); }
 .tbl.brands .arrow.shut::before { content: "▸"; }
 .tbl.brands tr.hidden { display: none; }
+
+/* PSR targets, his layout: per distributor, yellow product bands, light blue headers, arrows on % ACH */
+.psrBlock { margin-bottom: 22px; min-width: 980px; }
+.psrTitle { display: flex; align-items: baseline; border-top: 1px solid #222; border-bottom: 1px solid #222; padding: 6px 4px; margin-bottom: 6px; }
+.psrTitle .nm { flex: 1; text-align: center; font-size: 18px; font-weight: 700; }
+.psrTitle .earn { font-size: 16px; font-weight: 700; }
+table.lay { border-collapse: collapse; width: 100%; font-size: 13px; margin-bottom: 8px; table-layout: fixed; }
+table.lay th, table.lay td { border: 1px solid #333; padding: 4px 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.lay th { font-weight: 700; font-size: 12px; white-space: normal; text-overflow: clip; line-height: 1.2; }
+table.lay th:first-child, table.lay td:first-child { width: 130px; }
+table.lay th.band { background: #ffff00; }
+table.lay th.hd, table.lay td.nm { background: #ddebf7; }
+table.lay tr.tot td { font-weight: 700; }
+table.lay td.pct { font-weight: 700; }
+table.lay td.up { background: #c6efce; color: #006100; }
+table.lay td.mid { background: #ffeb9c; color: #9c5700; }
+table.lay td.down { background: #ffc7ce; color: #9c0006; }
+table.lay input.billIn { width: 64px; height: 22px; text-align: center; padding: 0 4px; margin: -3px 0; border: 1px solid #9fb3d1; border-radius: 4px; font-size: 13px; }

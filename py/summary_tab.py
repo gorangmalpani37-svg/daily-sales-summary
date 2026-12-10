@@ -21,6 +21,7 @@ import sales_core as B
 import xlsx_tab as X
 
 TAB = "Summary"
+PSR_TAB = "PSR Targets"
 try:
     from local_names import NAMES  # real display names, not published with the web tool
 except ImportError:
@@ -40,7 +41,7 @@ def daily(tab, rd):
     return out
 
 
-def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
+def layout(tabs, rd, st, brands=None, types=None):
     S = X.Sheet()
     for c, w in {1: 22, 2: 48, 3: 16, 4: 16, 5: 16, 6: 16, 7: 16, 8: 12, 9: 13}.items():
         S.widths[c] = w
@@ -170,50 +171,6 @@ def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
     S.set(r, 8, sum(sm[c]["DBB2"] for c in codes), body(**gold_b, fmt="#,##0", h="right"))
     S.set(r, 9, 1.0 if total_mtd else None, body(**gold_b, fmt="0.0%", h="right"))
 
-    # ---------------- salesman targets (only when some target is set) ----------------
-    blocks = [("sec", "target", "ach", "ach%", "balance"), ("dbb1", "DBB1 TGT", "DBB1 ACH", "ACH%", "BALANCE"),
-              ("dbb2", "DBB2 TGT", "DBB2 ACH", "ACH%", "BALANCE"), ("tlsd", "TLSD TGT", "TLSD ACH", "ACH%", "BALANCE"),
-              ("eco", "ECO TGT", "ECO ACH", "ACH%", "BALANCE")]
-    if targets_table and any(row[b[0]]["tgt"] is not None for row in targets_table for b in blocks):
-        pace = rd.day / calendar.monthrange(rd.year, rd.month)[1]
-        last = 2 + 4 * len(blocks)
-        for c in range(10, last + 1):
-            S.widths.setdefault(c, 11)
-        r += 2
-        S.heights[r] = 22
-        S.merge(r, 1, r, last, f"SALESMAN TARGETS (month to date; ach% green = on pace for day {rd.day} of the month)", sect)
-        r += 1
-        S.heights[r] = 30
-        for i, h in enumerate(["Distributor", "Salesman"] + [h for b in blocks for h in b[1:]], 1):
-            S.set(r, i, h, head_l if i <= 2 else head)
-        seen = set()
-        for row in targets_table:
-            r += 1
-            S.heights[r] = 18
-            if row["total"]:
-                kw = dict(fill=GOLD, bold=True)
-                S.set(r, 1, row["dist"], body(**kw, indent=1))
-                S.set(r, 2, None, body(**kw))
-            else:
-                kw = dict(fill=BAND if codes.index(row["dist"]) % 2 else None)
-                name_of = {t["code"]: NAMES.get(t["code"], t["partner"]) for t in tabs}
-                S.set(r, 1, name_of[row["dist"]] if row["dist"] not in seen else None, body(**kw, bold=True, color=NAVY, indent=1))
-                seen.add(row["dist"])
-                S.set(r, 2, row["name"].title() if row["name"].isupper() else row["name"], body(**kw, indent=1))
-            c = 3
-            for b in blocks:
-                v = row[b[0]]
-                num = INR if b[0] == "sec" else "#,##0"
-                S.set(r, c, v["tgt"], body(**kw, fmt=num, h="right"))
-                S.set(r, c + 1, v["ach"], body(**kw, fmt=num, h="right"))
-                if v["pct"] is None:
-                    S.set(r, c + 2, None, body(**kw))
-                else:
-                    S.set(r, c + 2, v["pct"], body(**kw, fmt="0%", h="right",
-                                                    color="1E7E45" if v["pct"] >= pace else "B26A00"))
-                S.set(r, c + 3, v["bal"], body(**kw, fmt=num, h="right"))
-                c += 4
-
     # ---------------- brand / sub-brand and product type ----------------
     def brand_section(rows, heading, g_head, c_head):
         nonlocal r
@@ -340,6 +297,118 @@ def layout(tabs, rd, st, targets_table=None, brands=None, types=None):
         r += 1
         S.heights[r] = 30
         S.merge(r, 1, r, NCOL, n, note)
+    return S
+
+
+# ---------------------------------------------------------------- PSR Targets tab
+# His layout (WhatsApp image, 10 Dec 2026): per distributor a title with "Total Earning", then
+#   PSR Name | TGT RET  SEC.ACH  % Ach  BTD | DBB1 TARGET ACH % BAL | DBB2 TARGET ACH % BAL
+#   PSR Name | TLSD TARGET ACH % BAL        | ECO TARGET ACH % BAL  | BILL CUT TGT ACH % BAL
+YELLOW, PALE = "FFFF00", "DDEBF7"
+IND = '[>=10000000]##\\,##\\,##\\,##0;[>=100000]##\\,##\\,##0;#,##0'
+# % cells: arrow + colour by pace (up = on pace for the day of the month, mid = half that pace or more)
+PCT_LOOK = {"up": ('"↑ "0%', "C6EFCE", "006100"), "mid": ('"→ "0%', "FFEB9C", "9C5700"),
+            "down": ('"↓ "0%', "FFC7CE", "9C0006")}
+PSR_HEAD = [
+    [("sec", None, ["TGT RET", "SEC.ACH", "% Ach", "BTD"]),
+     ("dbb1", "DBB1", ["DBB TARGET", "DBB ACH", "% ACH", "BAL"]),
+     ("dbb2", "DBB2", ["DBB TARGET", "DBB ACH", "% ACH", "BAL"])],
+    [("tlsd", None, ["TLSD TARGET", "ACH", "% ACH", "BAL"]),
+     ("eco", "ECO", ["ECO TARGET", "ECO ACH", "% ACH", "BAL"]),
+     ("bill", "BILL CUT", ["BILL CUT TGT", "BILL CUT ACH", "% ACH", "BAL"])],
+]
+
+
+def pct_status(pct, pace):
+    if pct is None:
+        return None
+    return "up" if pct >= pace - 1e-9 else "mid" if pct >= pace / 2 else "down"
+
+
+def band_text(key, dbb_labels, extras):
+    """Yellow band over a block: 'DBB1 - <name> (min 2 pcs) (1500)', 'ECO', 'BILL CUT'."""
+    if key in ("DBB1", "DBB2"):
+        pay = str(extras.get("pay1" if key == "DBB1" else "pay2") or "").strip()
+        return f"{key[:3]} {key[3]} - {dbb_labels.get(key, key)} (min 2 pcs)" + (f" ({pay})" if pay else "")
+    return key or ""
+
+
+def psr_layout(blocks, rd, st, dbb_labels, extras, pace):
+    S = X.Sheet()
+    S.widths[1] = 20
+    for i in range(12):
+        S.widths[2 + i] = 10 if i % 4 == 2 else 13
+    last = 13
+    edge = {s: ("thin", "000000") for s in ("left", "right", "top", "bottom")}
+
+    def cell(**k):
+        k.setdefault("border", edge)
+        k.setdefault("h", "center")
+        return st.xf(**k)
+
+    title = st.xf(size=16, bold=True, h="center", border={"top": ("thin", "000000"), "bottom": ("thin", "000000")})
+    earn = st.xf(size=14, bold=True, h="right", indent=1, border={"top": ("thin", "000000"), "bottom": ("thin", "000000")})
+    band = cell(size=10, bold=True, fill=YELLOW)
+    head = cell(size=10, bold=True, fill=PALE, wrap=True)
+    note = st.xf(size=9, color=GREY, wrap=True, v="top", indent=1)
+    earning = str(extras.get("earning") or "").strip()
+    try:
+        earning = f"{float(earning):,.0f}" if earning else ""
+    except ValueError:
+        pass
+
+    r = 1
+    S.heights[r] = 28
+    S.merge(r, 1, r, last, f"SALESMAN TARGETS  ·  {rd:%d %b %Y}  ·  month to date (1 to {rd.day} {rd:%b})",
+            st.xf(size=14, bold=True, color="FFFFFF", fill=NAVY, indent=1))
+    r = 2
+    S.heights[r] = 30
+    S.merge(r, 1, r, last,
+            f"% ACH: ↑ green = on pace for day {rd.day} of the month ({pace:.0%} or more), → amber = at least half "
+            f"that pace, ↓ red = below. BAL / BTD = what is left (0 once the target is hit). TOTAL = the distributor's "
+            "own month to date. BILL CUT ACH is typed by hand in the tool.", note)
+    r = 3
+    for b in blocks:
+        r += 1
+        S.heights[r] = 30
+        S.merge(r, 1, r, 9, f"{b['title']} -", title)
+        S.merge(r, 10, r, last, f"Total Earning - {earning}" if earning else None, earn)
+        for half in PSR_HEAD:
+            r += 1
+            S.heights[r] = 18
+            S.merge(r, 1, r + 1, 1, "PSR Name", head)
+            c = 2
+            for key, band_key, _ in half:
+                S.merge(r, c, r, c + 3, band_text(band_key, dbb_labels, extras) if band_key else None, band)
+                c += 4
+            r += 1
+            S.heights[r] = 30
+            c = 2
+            for _, _, heads in half:
+                for h in heads:
+                    S.set(r, c, h, head)
+                    c += 1
+            for row in b["rows"] + ([b["total"]] if b["total"] else []):
+                r += 1
+                S.heights[r] = 18
+                tot = row["total"]
+                S.set(r, 1, row["name"], cell(bold=tot, fill=None if tot else PALE))
+                c = 2
+                for key, _, _ in half:
+                    v = row[key]
+                    fmt = IND if key == "sec" else "#,##0"
+                    S.set(r, c, v["tgt"], cell(fmt=fmt, bold=tot))
+                    S.set(r, c + 1, v["ach"], cell(fmt=fmt, bold=tot))
+                    look = PCT_LOOK.get(pct_status(v["pct"], pace))
+                    if look:
+                        S.set(r, c + 2, v["pct"], cell(fmt=look[0], fill=look[1], color=look[2], bold=True))
+                    else:
+                        S.set(r, c + 2, None, cell())
+                    S.set(r, c + 3, v["bal"], cell(fmt=fmt, bold=tot))
+                    c += 4
+            r += 1
+            S.heights[r] = 10
+        r += 1
     return S
 
 

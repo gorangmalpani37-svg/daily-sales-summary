@@ -3,9 +3,9 @@
    the user's own pivots; this file draws the page, builds the team message and keeps the record
    (localStorage). */
 "use strict";
-const VER = "10";
+const VER = "11";
 const PY_FILES = ["sales_core.py", "xlsx_tab.py", "summary_tab.py", "web_api.py", "brands.py"];
-const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general" };
+const KEY = { settings: "dss.settings", record: "dss.record", items: "dss.items", general: "dss.general", bill: "dss.billcut" };
 const DEFAULT_DBB = {
   DBB1: { label: "Elseve 80ml shampoo", auto: "elseve80" },
   DBB2: { label: "Garnier UV 23g", auto: "uv23" },
@@ -37,7 +37,7 @@ function settingsFor(month) {
   // new month: carry over the message lines and DBB products, never the targets
   const prev = Object.keys(all).filter((m) => m < month).sort().pop();
   const base = prev ? all[prev] : {};
-  return fill({ greeting: base.greeting, hq: base.hq, dbb: base.dbb, spark: base.spark, targets: {}, _new: true });
+  return fill({ greeting: base.greeting, hq: base.hq, dbb: base.dbb, spark: base.spark, layout: base.layout, targets: {}, _new: true });
 }
 function fill(s) {
   return {
@@ -47,6 +47,7 @@ function fill(s) {
     dbb: s.dbb ?? JSON.parse(JSON.stringify(DEFAULT_DBB)),
     spark: s.spark ?? "",
     psr_targets: s.psr_targets ?? {},
+    layout: s.layout ?? {},   // PSR Targets headers: { earning, pay1, pay2 }
     _new: !!s._new,
   };
 }
@@ -55,6 +56,21 @@ function storeSettings(month, s) {
   const { _new, ...clean } = s;
   all[month] = clean;
   save(KEY.settings, all);
+}
+
+// Bill cut ach is not in the data file: typed on the Today page, kept per report date. It is a month-to-date
+// count, so a new date starts from the latest earlier date of the same month.
+function billFor(date) {
+  const all = load(KEY.bill, {});
+  if (all[date]) return all[date];
+  const prev = Object.keys(all).filter((d) => d < date && d.slice(0, 7) === date.slice(0, 7)).sort().pop();
+  return prev ? { ...all[prev] } : {};
+}
+function setBill(date, key, value) {
+  const all = load(KEY.bill, {}), cur = billFor(date);
+  if (value === "" || value == null) delete cur[key]; else cur[key] = value;
+  all[date] = cur;
+  save(KEY.bill, all);
 }
 
 // ---------------------------------------------------------------- formatting
@@ -146,8 +162,9 @@ function run(reportDate) {
   if (st._new && !allSettings()[month]) storeSettings(month, st); // keep the carried-over products for the month
   const g = general();
   const res = pyCall(
-    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total'], a['psr']))",
-    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label, psr: st.psr_targets });
+    "a = json.loads(ARGS)\njson.dumps(web_api.process('/home/pyodide/in.xlsx', '/home/pyodide/out.xlsx', a['rd'], a['spec'], a['codes'], a['total'], a['psr'], a['bill'], a['extras']))",
+    { rd: reportDate, spec: st.dbb, codes: g.codes, total: g.total_label, psr: st.psr_targets,
+      bill: billFor(reportDate), extras: st.layout });
   S.res = res;
   S.outBytes = S.py.FS.readFile("/home/pyodide/out.xlsx");
   save(KEY.items, { month: res.month, file: S.fileName, items: res.items,
@@ -262,31 +279,79 @@ function renderSalesmen(res) {
   $("salesTable").innerHTML = h;
 }
 
-const BLOCKS = [["sec", "target", "ach", "ach%", "balance"], ["dbb1", "DBB1 TGT", "DBB1 ACH", "ACH%", "BALANCE"],
-  ["dbb2", "DBB2 TGT", "DBB2 ACH", "ACH%", "BALANCE"], ["tlsd", "TLSD TGT", "TLSD ACH", "ACH%", "BALANCE"],
-  ["eco", "ECO TGT", "ECO ACH", "ACH%", "BALANCE"]];
+// His PSR target layout (WhatsApp image, 10 Dec): per distributor, Secondary + DBB 1 + DBB 2 on top,
+// TLSD + ECO + Bill cut below. Worked out in Python (web_api.dist_blocks); the Excel tab is the same.
+const LAY = [
+  [["sec", null, ["TGT RET", "SEC.ACH", "% Ach", "BTD"]], ["dbb1", "DBB1", ["DBB TARGET", "DBB ACH", "% ACH", "BAL"]],
+   ["dbb2", "DBB2", ["DBB TARGET", "DBB ACH", "% ACH", "BAL"]]],
+  [["tlsd", null, ["TLSD TARGET", "ACH", "% ACH", "BAL"]], ["eco", "ECO", ["ECO TARGET", "ECO ACH", "% ACH", "BAL"]],
+   ["bill", "BILL CUT", ["BILL CUT TGT", "BILL CUT ACH", "% ACH", "BAL"]]],
+];
+const ARROW = { up: "↑", mid: "→", down: "↓" };
+const pctStatus = (pct, pace) => (pct == null ? null : pct >= pace - 1e-9 ? "up" : pct >= pace / 2 ? "mid" : "down");
+function bandText(k, res, st) {
+  if (k === "DBB1" || k === "DBB2") {
+    const pay = String((st.layout || {})[k === "DBB1" ? "pay1" : "pay2"] ?? "").trim();
+    return `DBB ${k[3]} - ${res.dbb_labels[k]} (min 2 pcs)` + (pay ? ` (${pay})` : "");
+  }
+  return k || "";
+}
+const blk = (tgt, a) => (tgt == null ? { tgt: null, ach: a, pct: null, bal: null }
+  : { tgt, ach: a, pct: (a || 0) / tgt, bal: Math.max(0, tgt - (a || 0)) });
+// Bill cut ach comes from what is typed now (so the page updates before the Excel is rebuilt)
+function withBill(b, bills) {
+  const typed = (r) => { const v = num(bills[`${r.dist}|${r.name.trim()}`]); return v == null || isNaN(v) ? null : v; };
+  const rows = b.rows.map((r) => ({ ...r, bill: blk(r.bill.tgt, typed(r)) }));
+  let total = b.total;
+  if (total) {
+    const tg = rows.map((r) => r.bill.tgt).filter((x) => x != null), ty = rows.map((r) => r.bill.ach).filter((x) => x != null);
+    total = { ...total, bill: blk(tg.length ? tg.reduce((x, y) => x + y, 0) : null, ty.length ? ty.reduce((x, y) => x + y, 0) : null) };
+  }
+  return { ...b, rows, total };
+}
 function renderTargets(res, st) {
-  const nameOf = Object.fromEntries(res.dists.map((d) => [d.code, d.name]));
   const any = Object.values(st.psr_targets || {}).some((t) => Object.values(t || {}).some((v) => num(v)));
   $("targetsNoneNote").classList.toggle("hidden", any);
   $("goPsr").onclick = (e) => { e.preventDefault(); show("settings"); };
-  let h = `<tr><th>Distributor</th><th style="text-align:left">Salesman</th>` +
-    BLOCKS.map((b) => b.slice(1).map((t, i) => `<th class="${i === 0 ? "blk" : ""}">${t}</th>`).join("")).join("") + `</tr>`;
-  const seen = new Set();
-  for (const row of res.targets_table) {
-    const first = !row.total && !seen.has(row.dist);
-    seen.add(row.dist);
-    h += `<tr class="${row.total ? "totrow" : ""}"><td class="dist">${row.total ? esc(row.dist) : first ? esc(nameOf[row.dist] || row.dist) : ""}</td>` +
-      `<td class="left">${esc(row.name)}</td>`;
-    for (const [b] of BLOCKS) {
-      const v = row[b], f = (x) => (x == null ? "" : b === "sec" ? inr(x) : int(x));
-      const pct = v.pct == null ? "" : `${Math.round(v.pct * 100)}%`;
-      const cls = v.pct == null ? "" : v.pct >= res.pace ? "good" : "behind";
-      h += `<td class="blk">${f(v.tgt)}</td><td>${f(v.ach)}</td><td class="${cls}">${pct}</td><td>${f(v.bal)}</td>`;
+  const bills = billFor(res.report_date), lay = st.layout || {};
+  const earn = String(lay.earning ?? "").trim();
+  const earnTxt = earn ? (isNaN(Number(earn)) ? earn : Number(earn).toLocaleString("en-IN")) : "";
+  const f = (k, x) => (x == null ? "" : k === "sec" ? Math.round(x).toLocaleString("en-IN") : int(Math.round(x * 100) / 100));
+  let h = "";
+  for (const b0 of res.psr_layout || []) {
+    const b = withBill(b0, bills);
+    h += `<div class="psrBlock"><div class="psrTitle"><span class="nm">${esc(b.title)} -</span>` +
+      `<span class="earn">${earnTxt ? "Total Earning - " + esc(earnTxt) : ""}</span></div>`;
+    for (const half of LAY) {
+      h += `<table class="lay"><tr><th class="hd" rowspan="2">PSR Name</th>` +
+        half.map(([, k]) => `<th class="band" colspan="4">${esc(bandText(k, res, st))}</th>`).join("") + `</tr><tr>` +
+        half.map(([, , hs]) => hs.map((x) => `<th class="hd">${x}</th>`).join("")).join("") + `</tr>`;
+      for (const row of b.rows.concat(b.total ? [b.total] : [])) {
+        h += `<tr class="${row.total ? "tot" : ""}"><td class="${row.total ? "" : "nm"}">${esc(row.name)}</td>`;
+        for (const [k] of half) {
+          const v = row[k], stt = pctStatus(v.pct, res.pace);
+          const ach = k === "bill" && !row.total
+            ? `<input type="number" min="0" step="1" class="billIn" data-key="${esc(row.dist + "|" + row.name.trim())}" value="${esc(bills[row.dist + "|" + row.name.trim()] ?? "")}" title="Typed by hand: bill cut so far this month">`
+            : f(k, v.ach);
+          h += `<td>${f(k, v.tgt)}</td><td>${ach}</td>` +
+            `<td class="pct ${stt || ""}">${stt ? `${ARROW[stt]} ${Math.round(v.pct * 100)}%` : ""}</td><td>${f(k, v.bal)}</td>`;
+        }
+        h += `</tr>`;
+      }
+      h += `</table>`;
     }
-    h += `</tr>`;
+    h += `</div>`;
   }
-  $("targetsTable").innerHTML = h;
+  $("psrLayout").innerHTML = h;
+  document.querySelectorAll(".billIn").forEach((i) => (i.onchange = () => {
+    setBill(res.report_date, i.dataset.key, i.value.trim());
+    // re-run so the totals, the saved day and the Excel all carry the new figure; keep the cursor where it went
+    setTimeout(() => {
+      const next = document.activeElement && document.activeElement.classList.contains("billIn") ? document.activeElement.dataset.key : null;
+      try { run(res.report_date); } catch (e) { showError(e.message); }
+      if (next) { const el = [...document.querySelectorAll(".billIn")].find((x) => x.dataset.key === next); if (el) el.focus(); }
+    }, 0);
+  }));
 }
 
 // ---------------------------------------------------------------- brands
@@ -423,6 +488,7 @@ function renderSettings() {
   $("s_greeting").value = s.greeting; $("s_hq").value = s.hq;
   $("t_sec").value = s.targets.sec ?? ""; $("t_tlsd").value = s.targets.tlsd ?? ""; $("t_eco").value = s.targets.eco ?? "";
   $("t_dbb1").value = s.targets.dbb1 ?? ""; $("t_dbb2").value = s.targets.dbb2 ?? "";
+  $("l_earn").value = s.layout.earning ?? ""; $("l_pay1").value = s.layout.pay1 ?? ""; $("l_pay2").value = s.layout.pay2 ?? "";
   $("settingsSaved").textContent = s._new ? `Not saved yet for ${monthName(cur)}: products carried over from the month before, targets empty.` : "";
   document.querySelectorAll(".card.dbb").forEach((card) => renderDbb(card));
   psrEdit = JSON.parse(JSON.stringify(s.psr_targets || {}));
@@ -531,7 +597,7 @@ function wireDbbCards() {
   });
 }
 
-const PSR_COLS = [["sec", "Secondary (₹)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"]];
+const PSR_COLS = [["sec", "Secondary (₹)"], ["dbb1", "DBB 1"], ["dbb2", "DBB 2"], ["tlsd", "TLSD"], ["eco", "ECO"], ["bill", "Bill cut"]];
 let psrEdit = {}; // working copy of the month's salesman targets while on Settings (kept while switching salesman)
 
 function distName(code) {
@@ -629,6 +695,7 @@ function saveSettingsForm() {
   s.hq = $("s_hq").value.trim();
   s.targets = { sec: $("t_sec").value, tlsd: $("t_tlsd").value, eco: $("t_eco").value, dbb1: $("t_dbb1").value, dbb2: $("t_dbb2").value };
   s.psr_targets = JSON.parse(JSON.stringify(psrEdit));
+  s.layout = { earning: $("l_earn").value.trim(), pay1: $("l_pay1").value.trim(), pay2: $("l_pay2").value.trim() };
   document.querySelectorAll(".card.dbb").forEach((card) => {
     const k = card.dataset.key;
     s.dbb[k].label = card.querySelector(".dbbLabel").value.trim() || s.dbb[k].label;
